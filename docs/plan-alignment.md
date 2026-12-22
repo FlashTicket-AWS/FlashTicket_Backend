@@ -1,0 +1,45 @@
+# Đối chiếu implementation với kế hoạch nhóm
+
+Nguồn chính:
+
+- [Project Overview & Team Roadmap](https://docs.google.com/document/d/15-OYCWVdJzZxp5ctxey5_kgHh6BdCqik6pKqjw7Wnq0/edit)
+- [Master Task Tracker](https://docs.google.com/spreadsheets/d/12U1t1MAigxflB5CzBZEU0oQrdyiFN0kcmKQ8edlbtys/edit)
+
+Tài liệu này ghi tiến độ code trong repo; không thay đổi trạng thái trên Google
+Sheets và không coi kiểm tra local là nghiệm thu AWS.
+
+## Phân công được giữ nguyên
+
+Thái phụ trách `seat-service/`, Khôi phụ trách `order-service/`. Cognito, frontend
+và WebSocket do Minh quản lý. Mỗi người dùng tài khoản riêng; không đọc/ghi
+database của tài khoản khác. Các service chỉ giao tiếp bằng API hoặc EventBridge.
+
+| Task | Đã chuẩn bị trong repo | Còn phải làm/kiểm chứng |
+| --- | --- | --- |
+| SEAT-01 | Lambda C# .NET 10 riêng; giữ API RAM làm công cụ local | SAM build và deploy trên AWS thật |
+| SEAT-02 | Access patterns, key, schema và transaction design trong `seat-database.md` | Nhóm duyệt counter, bind order và recovery |
+| SEAT-03 | SAM cho Events/Seats/Holds và seed conditional 20 ghế | Tạo bảng và chạy seed trên AWS hoặc DynamoDB Local |
+| SEAT-04 | REST API Gateway, Cognito authorizer mặc định, CORS exact origin | Nhận User Pool ARN, App Client ID, CloudFront origin của Minh; test token thật |
+| SEAT-05–07 | Lambda S1–S3 dùng DynamoDB SDK, có phân trang | Test dữ liệu thật, IAM và latency trên AWS |
+| SEAT-08–11 | Nghiệp vụ hold RAM đã có test; transaction design được mô tả | Implement DynamoDB transaction và test nhiều process |
+| SEAT-12–15 | Streams đã khai báo; các API/event được ghi trong kế hoạch | Scheduler, consumer, bus cross-account, HoldExpired, xử lý payment |
+| SEAT-16–20 | Chưa làm | P1 sau khi MVP đạt yêu cầu |
+| SEAT-21–22 | Có hướng dẫn/test local | Load test, tài liệu kết quả AWS và review |
+
+## Những quyết định chưa tự chốt thay nhóm
+
+- Confirm Sale nội bộ và recovery là đề xuất trong Docs, chưa mở endpoint.
+- Cơ chế một hold/một order, counter 4 ghế và GSI cần nhóm review.
+- AWS Lambda chỉ bật ba GET route. Không deploy store RAM hoặc nhận `X-User-Id`.
+- S4 đồng bộ 201 trong giai đoạn đầu; SQS/202 thuộc giai đoạn sau.
+- Không đánh dấu OrderPaid là đã bán ghế nếu chưa giải quyết race với hết hạn.
+
+## Các thay đổi theo tình hình thực tế
+
+- Dùng nhánh `thai`, nhánh tích hợp `dev` theo thống nhất trong chat; bản Docs
+  ban đầu dùng `develop` và feature branches.
+- Lambda mới dùng .NET 10; API/test RAM cũ vẫn .NET 8. Docs chỉ yêu cầu C# .NET,
+  không khóa phiên bản. [Runtime được AWS hỗ trợ](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html).
+- Không tự tạo User Pool thay Minh, không dùng wildcard CORS để lách tích hợp.
+- Không deploy trong khi tài khoản còn thông báo hạn chế. $100 credit không tự
+  chứng minh các thao tác IAM, CloudFormation và Lambda đã được cấp quyền.

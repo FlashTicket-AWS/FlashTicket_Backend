@@ -1,0 +1,211 @@
+openapi: 3.0.3
+info:
+  title: FlashTicket Seat Service
+  version: 0.1.0
+  description: >-
+    Draft for team review, based on the Project Overview. AWS foundation implements
+    S1-S3 only. S4-S6 are planned; their RAM prototype is local-only. No Confirm
+    Sale endpoint is agreed or exposed by this contract. All AWS routes require
+    a Cognito ID token from Minh's User Pool and the agreed App Client.
+security:
+  - CognitoIdToken: []
+paths:
+  /events:
+    get:
+      operationId: listEvents
+      summary: S1 - list events
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/NextToken'}
+      responses:
+        '200':
+          description: Event page; continue until nextToken is null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, nextToken]
+                properties:
+                  events: {type: array, items: {$ref: '#/components/schemas/Event'}}
+                  nextToken: {type: string, nullable: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /events/{eventId}:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    get:
+      operationId: getEvent
+      summary: S2 - event detail
+      responses:
+        '200':
+          description: Event
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /events/{eventId}/seats:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    get:
+      operationId: listSeats
+      summary: S3 - seat page
+      description: Pages are not a transactionally consistent full-event snapshot. Reconcile seat revisions with realtime events.
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/NextToken'}
+      responses:
+        '200':
+          description: Seat page, possibly empty while nextToken is not null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventId, seats, nextToken]
+                properties:
+                  eventId: {type: string}
+                  seats: {type: array, items: {$ref: '#/components/schemas/Seat'}}
+                  nextToken: {type: string, nullable: true}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+  /events/{eventId}/holds:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    post:
+      operationId: createHold
+      summary: S4 - hold 1-4 seats, planned on AWS
+      x-implementation-status: local-prototype-only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seatIds]
+              additionalProperties: false
+              properties:
+                seatIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  uniqueItems: true
+                  items: {type: string, minLength: 1}
+      responses:
+        '201':
+          description: Hold created atomically for 10 minutes; no queue in this version
+          headers:
+            Location: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Hold'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /holds/{holdId}:
+    parameters:
+      - name: holdId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^hold_'}
+    get:
+      operationId: getHold
+      summary: S5 - inspect own hold, planned on AWS
+      x-implementation-status: local-prototype-only
+      description: Internal Order-to-Seat identity and hold validation contract still require team review.
+      responses:
+        '200':
+          description: Hold owned by authenticated user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Hold'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: releaseHold
+      summary: S6 - release own hold, planned on AWS
+      x-implementation-status: local-prototype-only
+      responses:
+        '204': {description: Released or already expired/released}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+components:
+  securitySchemes:
+    CognitoIdToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      schema: {type: string, pattern: '^evt_', maxLength: 128}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    NextToken:
+      name: nextToken
+      in: query
+      description: Cursor from previous response; reuse with the same route/event
+      schema: {type: string, minLength: 1, maxLength: 128}
+  schemas:
+    Event:
+      type: object
+      required: [eventId, name, startsAt, venue]
+      properties:
+        eventId: {type: string}
+        name: {type: string}
+        startsAt: {type: string, format: date-time}
+        venue: {type: string}
+    Seat:
+      type: object
+      required: [seatId, price, status, revision]
+      properties:
+        seatId: {type: string}
+        price: {type: integer, minimum: 0, description: Integer VND}
+        status: {type: string, enum: [AVAILABLE, HELD, SOLD]}
+        revision: {type: integer, format: int64, minimum: 0}
+    Hold:
+      type: object
+      required: [holdId, eventId, userId, seatIds, totalPrice, expiresAt, status]
+      properties:
+        holdId: {type: string}
+        eventId: {type: string}
+        userId: {type: string, description: Verified Cognito sub}
+        seatIds: {type: array, items: {type: string}}
+        totalPrice: {type: integer, minimum: 0}
+        expiresAt: {type: string, format: date-time}
+        status: {type: string, enum: [HELD, RELEASED, EXPIRED]}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+  responses:
+    BadRequest:
+      description: Invalid request
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Unauthorized:
+      description: Missing, invalid or inappropriate ID token
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NotFound:
+      description: Missing resource or hold not owned by user
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Conflict:
+      description: SEAT_NOT_AVAILABLE or SEAT_LIMIT_EXCEEDED
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    ServerError:
+      description: Internal error
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

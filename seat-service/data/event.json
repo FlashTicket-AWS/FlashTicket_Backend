@@ -1,0 +1,8 @@
+{
+  "eventId": "evt_01",
+  "name": "FlashTicket Demo Concert",
+  "startsAt": "2027-01-19T12:00:00Z",
+  "venue": "Ho Chi Minh City",
+  "seatCount": 20,
+  "seatPrice": 250000
+}

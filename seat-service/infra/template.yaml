@@ -1,0 +1,174 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FlashTicket Seat foundation - tables and authenticated read APIs (S1-S3)
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, test]
+  Owner:
+    Type: String
+    Default: thai
+    AllowedPattern: '[a-zA-Z0-9_-]+'
+  CognitoUserPoolArn:
+    Type: String
+    Description: User Pool ARN owned by Minh; must be in ap-southeast-1
+    AllowedPattern: 'arn:aws:cognito-idp:ap-southeast-1:[0-9]{12}:userpool/ap-southeast-1_[A-Za-z0-9]+'
+  CognitoAppClientId:
+    Type: String
+    Description: App Client ID from Minh
+    AllowedPattern: '[a-z0-9]+'
+  CloudFrontOrigin:
+    Type: String
+    Description: Exact frontend origin, no trailing slash or wildcard
+    AllowedPattern: 'https://[a-z0-9-]+\.cloudfront\.net'
+
+Resources:
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: eventId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: eventId, KeyType: HASH}
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+
+  SeatsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: eventId, AttributeType: S}
+        - {AttributeName: seatId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: eventId, KeyType: HASH}
+        - {AttributeName: seatId, KeyType: RANGE}
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+
+  HoldsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: holdId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: holdId, KeyType: HASH}
+      # ttl is only written after a terminal state, never to an active hold.
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+
+  SeatApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Stage
+      EndpointConfiguration: REGIONAL
+      OpenApiVersion: 3.0.1
+      Cors:
+        AllowOrigin: !Sub "'${CloudFrontOrigin}'"
+        AllowHeaders: "'Authorization,Content-Type'"
+        AllowMethods: "'GET,OPTIONS'"
+      Auth:
+        DefaultAuthorizer: SharedCognito
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          SharedCognito:
+            UserPoolArn: !Ref CognitoUserPoolArn
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CloudFrontOrigin}'"
+          ResponseTemplates:
+            application/json: '{"error":{"code":"REQUEST_REJECTED","message":"Request rejected by API Gateway."}}'
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CloudFrontOrigin}'"
+          ResponseTemplates:
+            application/json: '{"error":{"code":"GATEWAY_ERROR","message":"API Gateway could not process the request."}}'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+      Tags:
+        Project: flashticket
+        Owner: !Ref Owner
+
+  CatalogFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../src/SeatService.Lambda/
+      Handler: SeatService.Lambda::SeatService.Lambda.Function::Handle
+      Runtime: dotnet10
+      Architectures: [x86_64]
+      MemorySize: 256
+      Timeout: 10
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          EVENTS_TABLE: !Ref EventsTable
+          SEATS_TABLE: !Ref SeatsTable
+          ALLOWED_ORIGIN: !Ref CloudFrontOrigin
+          COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:Scan, dynamodb:GetItem]
+              Resource: !GetAtt EventsTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !GetAtt SeatsTable.Arn
+      Events:
+        ListEvents:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SeatApi
+            Path: /events
+            Method: get
+        GetEvent:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SeatApi
+            Path: /events/{eventId}
+            Method: get
+        GetSeats:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SeatApi
+            Path: /events/{eventId}/seats
+            Method: get
+      Tags:
+        Project: flashticket
+        Owner: !Ref Owner
+
+  CatalogLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${CatalogFunction}'
+      RetentionInDays: 7
+
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub 'https://${SeatApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${Stage}'
+  EventsTableName:
+    Value: !Ref EventsTable
+  SeatsTableName:
+    Value: !Ref SeatsTable
+  HoldsTableName:
+    Value: !Ref HoldsTable
+  SeatsStreamArn:
+    Value: !GetAtt SeatsTable.StreamArn
