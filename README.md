@@ -1,6 +1,8 @@
 # FlashTicket_Backend
 Scalable serverless backend for high-concurrency ticket booking, featuring Seat and Order Services built with C# .NET, AWS Lambda, DynamoDB, API Gateway, SQS, EventBridge, and Step Functions.
 
+**Thái và Khôi bắt đầu tại [phân công Backend — 46 task](docs/BE_TASKS.md).**
+
 ## Phần AWS foundation theo kế hoạch nhóm
 
 Nguồn công việc là Google Docs và Master Task Tracker đã thống nhất.
