@@ -1,4 +1,4 @@
-Bản dưới mô tả API RAM local. Contract AWS nháp tại [seat.openapi.yaml](seat.openapi.yaml); AWS foundation hiện chỉ mở S1–S3.
+Bản dưới mô tả API RAM local. Contract AWS nháp tại [seat.openapi.yaml](seat.openapi.yaml); code/template đã có S1–S6 nhưng Lambda/API AWS chưa deploy; test transaction xem ../docs/seat-holds.md.
 
 # Seat API — local draft
 

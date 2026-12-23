@@ -9,7 +9,7 @@ Singapore; frontend/Cognito của Minh vẫn ghi Singapore, chưa đổi theo ba
 | Template | Stack dev | Phạm vi |
 | --- | --- | --- |
 | `data.yaml` | `flashticket-seat-data-dev` | Ba bảng Events/Seats/Holds on-demand, Seats stream, Holds TTL và exports |
-| `template.yaml` | `flashticket-seat-dev` | Lambda .NET 10, REST S1–S3, Cognito authorizer, CORS, log retention 7 ngày |
+| `template.yaml` | `flashticket-seat-dev` | Lambda .NET 10, REST S1–S6, Cognito authorizer, CORS, log retention 7 ngày |
 
 API import tên/ARN của bảng từ data stack bằng tham số `DataStackName`.
 Không tạo bảng lần hai khi deploy API. Data stack không phụ thuộc Cognito,
@@ -74,7 +74,8 @@ sam deploy --guided --template-file .aws-sam/build/template.yaml --profile flash
 
 Chọn stack `flashticket-seat-dev`, DataStackName=`flashticket-seat-data-dev`,
 Stage=dev, Owner=thai và ba tham số thật từ Minh. CloudFront origin không có `/`
-cuối hoặc wildcard. Lambda chỉ đọc Events/Seats và ghi log, không ghi hold.
+cuối hoặc wildcard. Lambda đọc ba bảng; ghi Seats/Holds và condition-check Events chỉ trong transaction.
+Không cấp DeleteItem cho Lambda; fixture cleanup dùng profile test riêng.
 GET route có Cognito authorizer; handler yêu cầu ID token đúng app client.
 
 Reserved concurrency 2 và API throttle 5 req/s, burst 10 chỉ dùng dev. Nếu quota
@@ -86,7 +87,8 @@ Không deploy API RAM hoặc chấp nhận `X-User-Id` trên AWS.
 - Lambda đọc DynamoDB thật và qua các trang dữ liệu; một trang rỗng có nextToken
   không có nghĩa đã hết dữ liệu.
 - Token thật của Minh: đúng/khác app client, hết hạn, thiếu token, CORS/preflight.
-- S4–S6 bằng DynamoDB transaction, user counter, ownership và test nhiều process.
+- S4–S6/ownership/quota đã có test SDK trực tiếp DynamoDB; còn deploy API và kiểm tra Cognito thật.
+  Xem `../../docs/seat-holds.md` và runner `check-holds.ps1` để chạy lại có chủ đích.
 - Scheduler, Streams consumer, EventBridge và luồng Order chưa được deploy.
 
 ## Cleanup có chủ đích

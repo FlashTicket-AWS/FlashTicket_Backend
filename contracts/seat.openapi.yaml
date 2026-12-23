@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: FlashTicket Seat Service
-  version: 0.1.0
+  version: 0.2.0
   description: >-
-    Draft for team review, based on the Project Overview. AWS foundation implements
-    S1-S3 only. S4-S6 are planned; their RAM prototype is local-only. No Confirm
+    Draft for team review, based on the Project Overview. Code implements S1-S6;
+    DynamoDB transactions are SDK-tested but Lambda/API is not deployed. No Confirm
     Sale endpoint is agreed or exposed by this contract. All AWS routes require
     a Cognito ID token from Minh's User Pool and the agreed App Client.
 security:
@@ -30,6 +30,7 @@ paths:
                   nextToken: {type: string, nullable: true}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
         '500': {$ref: '#/components/responses/ServerError'}
   /events/{eventId}:
     parameters:
@@ -45,6 +46,7 @@ paths:
               schema: {$ref: '#/components/schemas/Event'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
   /events/{eventId}/seats:
@@ -71,6 +73,7 @@ paths:
                   nextToken: {type: string, nullable: true}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/ServerError'}
   /events/{eventId}/holds:
@@ -78,8 +81,8 @@ paths:
       - {$ref: '#/components/parameters/EventId'}
     post:
       operationId: createHold
-      summary: S4 - hold 1-4 seats, planned on AWS
-      x-implementation-status: local-prototype-only
+      summary: S4 - hold 1-4 seats atomically
+      x-implementation-status: sdk-tested-api-not-deployed
       requestBody:
         required: true
         content:
@@ -105,6 +108,7 @@ paths:
               schema: {$ref: '#/components/schemas/Hold'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
   /holds/{holdId}:
@@ -115,8 +119,8 @@ paths:
         schema: {type: string, pattern: '^hold_'}
     get:
       operationId: getHold
-      summary: S5 - inspect own hold, planned on AWS
-      x-implementation-status: local-prototype-only
+      summary: S5 - inspect own hold
+      x-implementation-status: sdk-tested-api-not-deployed
       description: Internal Order-to-Seat identity and hold validation contract still require team review.
       responses:
         '200':
@@ -125,14 +129,17 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Hold'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
         '404': {$ref: '#/components/responses/NotFound'}
     delete:
       operationId: releaseHold
-      summary: S6 - release own hold, planned on AWS
-      x-implementation-status: local-prototype-only
+      summary: S6 - release own hold
+      x-implementation-status: sdk-tested-api-not-deployed
       responses:
         '204': {description: Released or already expired/released}
+        '409': {$ref: '#/components/responses/Conflict'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
         '404': {$ref: '#/components/responses/NotFound'}
 components:
   securitySchemes:
@@ -204,8 +211,11 @@ components:
       description: Missing resource or hold not owned by user
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Conflict:
-      description: SEAT_NOT_AVAILABLE or SEAT_LIMIT_EXCEEDED
+      description: SEAT_NOT_AVAILABLE, SEAT_LIMIT_EXCEEDED, HOLD_BOUND_TO_ORDER or HOLD_NOT_RELEASABLE
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     ServerError:
       description: Internal error
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    ServiceUnavailable:
+      description: SERVICE_BUSY or HOLD_STATE_CONFLICT; retry later without assuming the operation was rolled back
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}

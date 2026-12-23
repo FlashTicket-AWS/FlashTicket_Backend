@@ -14,17 +14,17 @@ nếu chậm tiến độ thì cùng cập nhật lại, không bỏ qua P0 đ�
 
 ## 1. Đọc nhanh: hiện repo có gì?
 
-Code nền tham chiếu: commit `6870af6` trên nhánh `thai`.
+Code nền tham chiếu: commit `6870af6` trên nhánh `thai`; tiến độ transaction mới xem [seat-holds.md](seat-holds.md).
 Cập nhật triển khai: data stack Mumbai và seed đã chạy trên AWS; xem [aws-data-deployment.md](aws-data-deployment.md).
 
 | Phần | Trạng thái thực tế |
 | --- | --- |
 | Seat Service chạy local | Có API xem sự kiện/ghế, giữ/nhả ghế và hết hạn; lưu RAM, restart mất dữ liệu |
-| Kiểm tra local | 7 kiểm tra nghiệp vụ, 7 kiểm tra Lambda và HTTP smoke đã đạt |
+| Kiểm tra | 7 kiểm tra RAM, 10 kiểm tra handler và HTTP smoke local; 6 nhóm kiểm tra DynamoDB thật đã đạt |
 | Seat Lambda C# .NET 10 | Đã có code dùng DynamoDB SDK cho S1–S3; chưa gọi database thật |
-| Hạ tầng Seat | Data stack đã chạy trên AWS; template API riêng import bảng; Cognito/CORS mới kiểm tra local |
+| Hạ tầng Seat | Data stack đã chạy trên AWS; template S1–S6 import bảng và quyền transaction; Cognito/CORS mới kiểm tra local |
 | Seed | Đã chạy conditional seed và readback 1 event/20 ghế trên AWS Mumbai |
-| Giữ ghế bằng DynamoDB | Chưa implement; bản giữ ghế RAM không được deploy |
+| Giữ ghế bằng DynamoDB | Đã có transaction S4–S6 và quota, test AWS 100 request/4 process đạt; API/Scheduler chưa deploy |
 | Order Service | Chỉ có thư mục/README; chưa có project, API, database, workflow thanh toán hoặc phát vé |
 | AWS | Đã tạo data stack ba bảng ở Mumbai; chưa deploy Lambda/API và chưa kết luận mọi dịch vụ đã được mở quyền |
 | Contract | Có bản nháp; thay đổi trong `contracts/` cần cả nhóm review |

@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: FlashTicket Seat read APIs (S1-S3) - imports separately deployed data stack
+Description: FlashTicket Seat APIs (S1-S6) - transactional holds with separately deployed data stack
 
 Parameters:
   Stage:
@@ -38,7 +38,7 @@ Resources:
       Cors:
         AllowOrigin: !Sub "'${CloudFrontOrigin}'"
         AllowHeaders: "'Authorization,Content-Type'"
-        AllowMethods: "'GET,OPTIONS'"
+        AllowMethods: "'GET,POST,DELETE,OPTIONS'"
       Auth:
         DefaultAuthorizer: SharedCognito
         AddDefaultAuthorizerToCorsPreflight: false
@@ -83,6 +83,8 @@ Resources:
             Fn::ImportValue: !Sub '${DataStackName}-EventsTableName'
           SEATS_TABLE:
             Fn::ImportValue: !Sub '${DataStackName}-SeatsTableName'
+          HOLDS_TABLE:
+            Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'
           ALLOWED_ORIGIN: !Ref CloudFrontOrigin
           COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
       Policies:
@@ -93,9 +95,40 @@ Resources:
               Resource:
                 Fn::ImportValue: !Sub '${DataStackName}-EventsTableArn'
             - Effect: Allow
-              Action: dynamodb:Query
+              Action: [dynamodb:Query, dynamodb:GetItem]
               Resource:
                 Fn::ImportValue: !Sub '${DataStackName}-SeatsTableArn'
+            - Effect: Allow
+              Action: dynamodb:ConditionCheckItem
+              Resource:
+                Fn::ImportValue: !Sub '${DataStackName}-EventsTableArn'
+              Condition:
+                ForAnyValue:StringEquals:
+                  dynamodb:EnclosingOperation: [TransactWriteItems]
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource:
+                Fn::ImportValue: !Sub '${DataStackName}-SeatsTableArn'
+              Condition:
+                ForAnyValue:StringEquals:
+                  dynamodb:EnclosingOperation: [TransactWriteItems]
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource:
+                Fn::Sub:
+                  - 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${HoldTable}'
+                  - HoldTable:
+                      Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'
+            - Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource:
+                Fn::Sub:
+                  - 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${HoldTable}'
+                  - HoldTable:
+                      Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'
+              Condition:
+                ForAnyValue:StringEquals:
+                  dynamodb:EnclosingOperation: [TransactWriteItems]
       Events:
         ListEvents:
           Type: Api
@@ -115,6 +148,24 @@ Resources:
             RestApiId: !Ref SeatApi
             Path: /events/{eventId}/seats
             Method: get
+        CreateHold:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SeatApi
+            Path: /events/{eventId}/holds
+            Method: post
+        GetHold:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SeatApi
+            Path: /holds/{holdId}
+            Method: get
+        ReleaseHold:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SeatApi
+            Path: /holds/{holdId}
+            Method: delete
       Tags:
         Project: flashticket
         Owner: !Ref Owner

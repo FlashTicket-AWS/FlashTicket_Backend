@@ -61,7 +61,7 @@ await Check("unknown event and invalid path return contract errors", async () =>
     request = Request("/events/{eventId}", "wrong");
     Assert((await function.Handle(request, new TestContext())).StatusCode == 400);
 });
-await Check("seat reads paginate and do not expose mutation routes", async () =>
+await Check("read-only test configuration paginates seats and has no hold adapter", async () =>
 {
     var function = new Function(new FakeCatalog(), "https://demo.cloudfront.net", "client123");
     var response = await function.Handle(Request("/events/{eventId}/seats", "evt_01"), new TestContext());
@@ -92,7 +92,54 @@ await Check("unexpected database errors return 500 without exposing details", as
     var response = await function.Handle(Request("/events"), new TestContext());
     Assert(response.StatusCode == 500 && !response.Body.Contains("private database details"));
 });
-Console.WriteLine(failures == 0 ? "All 7 Lambda checks passed." : $"{failures} failure(s).");
+await Check("S4-S6 use Cognito sub, return Location and empty 204", async () =>
+{
+    var holds = new FakeHolds();
+    var function = new Function(new FakeCatalog(), "https://demo.cloudfront.net", "client123", holds);
+    var request = Request("/events/{eventId}/holds", "evt_01");
+    request.HttpMethod = "POST";
+    request.RequestContext.Stage = "dev";
+    request.Headers = new Dictionary<string, string> { ["X-User-Id"] = "other" };
+    request.IsBase64Encoded = true;
+    request.Body = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("{\"seatIds\":[\"A01\"]}"));
+    var created = await function.Handle(request, new TestContext());
+    Assert(created.StatusCode == 201 && holds.LastUser == "buyer1" && created.Headers["Location"] == "/dev/holds/hold_fake");
+    request = Request("/holds/{holdId}");
+    request.PathParameters = new Dictionary<string, string> { ["holdId"] = "hold_fake" };
+    Assert((await function.Handle(request, new TestContext())).StatusCode == 200);
+    request.RequestContext.Authorizer.Claims["sub"] = "other";
+    Assert((await function.Handle(request, new TestContext())).StatusCode == 404);
+    request.RequestContext.Authorizer.Claims["sub"] = "buyer1";
+    request.HttpMethod = "DELETE";
+    var released = await function.Handle(request, new TestContext());
+    Assert(released.StatusCode == 204 && released.Body == "" && holds.LastUser == "buyer1");
+});
+await Check("invalid JSON, extra fields and missing authorizer cannot create a hold", async () =>
+{
+    var holds = new FakeHolds();
+    var function = new Function(new FakeCatalog(), "https://demo.cloudfront.net", "client123", holds);
+    foreach (var body in new[] { "{broken", "null", "[]", "{\"seatIds\":[\"A01\"],\"userId\":\"other\"}" })
+    {
+        var request = Request("/events/{eventId}/holds", "evt_01");
+        request.HttpMethod = "POST"; request.Body = body;
+        Assert((await function.Handle(request, new TestContext())).StatusCode == 400);
+    }
+    var unauthorized = Request("/events/{eventId}/holds", "evt_01");
+    unauthorized.HttpMethod = "POST"; unauthorized.Body = "{\"seatIds\":[\"A01\"]}";
+    unauthorized.RequestContext.Authorizer = null;
+    Assert((await function.Handle(unauthorized, new TestContext())).StatusCode == 401);
+    Assert(holds.Creates == 0);
+});
+await Check("hold rejection maps to the shared error envelope", async () =>
+{
+    var function = new Function(new FakeCatalog(), "https://demo.cloudfront.net", "client123", new FakeHolds { Reject = true });
+    var request = Request("/events/{eventId}/holds", "evt_01");
+    request.HttpMethod = "POST"; request.Body = "{\"seatIds\":[\"A01\"]}";
+    var response = await function.Handle(request, new TestContext());
+    using var body = JsonDocument.Parse(response.Body);
+    Assert(response.StatusCode == 409 && body.RootElement.GetProperty("error").GetProperty("code").GetString() == "SEAT_LIMIT_EXCEEDED");
+});
+Console.WriteLine(failures == 0 ? "All 10 Lambda checks passed." : $"{failures} failure(s).");
 return failures == 0 ? 0 : 1;
 
 async Task Check(string name, Func<Task> run)
@@ -136,6 +183,26 @@ sealed class FakeCatalog : ISeatCatalog
         Calls++;
         return Task.FromResult(new Page<SeatItem>([new("A01", 250000, "AVAILABLE", 0)], null));
     }
+}
+
+sealed class FakeHolds : IHoldService
+{
+    public int Creates { get; private set; }
+    public string? LastUser { get; private set; }
+    public bool Reject { get; init; }
+    public Task<HoldItem> Create(string eventId, string userId, string[]? seatIds)
+    {
+        Creates++; LastUser = userId;
+        if (Reject) throw new SeatRequestException(409, "SEAT_LIMIT_EXCEEDED", "Maximum four seats.");
+        return Task.FromResult(new HoldItem("hold_fake", eventId, userId, seatIds!, 250000, DateTimeOffset.UnixEpoch.AddMinutes(10), "HELD"));
+    }
+    public Task<HoldItem> Get(string holdId, string userId)
+    {
+        LastUser = userId;
+        if (userId != "buyer1") throw new SeatRequestException(404, "HOLD_NOT_FOUND", "Hold not found.");
+        return Task.FromResult(new HoldItem(holdId, "evt_01", userId, ["A01"], 250000, DateTimeOffset.UnixEpoch.AddMinutes(10), "HELD"));
+    }
+    public Task Release(string holdId, string userId) { LastUser = userId; return Task.CompletedTask; }
 }
 
 sealed class CapturingDynamoClient() : AmazonDynamoDBClient(new BasicAWSCredentials("local", "local"), RegionEndpoint.APSouth1)

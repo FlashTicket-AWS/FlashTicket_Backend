@@ -64,7 +64,8 @@ Không dùng script scan demo này như endpoint hoặc tác vụ production.
 
 ## Việc tiếp theo
 
-1. Implement S4–S6 bằng DynamoDB transaction và counter; không deploy RAM store.
+1. S4–S6 đã implement và test trực tiếp DynamoDB; xem [seat-holds.md](seat-holds.md).
+   Việc tiếp theo là deploy API khi có auth config và thêm Scheduler; không deploy RAM store.
 2. Có thể tiếp tục độc lập với Khôi cho hold/release/quota; bind order và Confirm
    Sale vẫn cần chốt với Khôi.
 3. Nhận thông số Cognito/CloudFront từ Minh và kiểm chứng tích hợp khác region

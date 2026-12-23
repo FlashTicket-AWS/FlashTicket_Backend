@@ -1,0 +1,72 @@
+{
+  "accountId": "343777948762",
+  "region": "ap-south-1",
+  "testRunId": "6da9162b126047c5bfc9641fd597a126",
+  "database": "AWS DynamoDB",
+  "apiDeployed": false,
+  "cleanupSucceeded": true,
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "Name": "TC01: 100 requests from 4 OS processes, one winner",
+      "Passed": true,
+      "DurationMs": 11685,
+      "Detail": {
+        "requests": 100,
+        "processes": 4,
+        "winners": 1,
+        "conflicts": 99,
+        "busy": 0
+      }
+    },
+    {
+      "Name": "TC02: occupied and overlapping bundles remain all-or-nothing",
+      "Passed": true,
+      "DurationMs": 1973,
+      "Detail": {
+        "bundleWinners": 1,
+        "heldSeats": 2
+      }
+    },
+    {
+      "Name": "TC03-TC04: input validation and concurrent user quota",
+      "Passed": true,
+      "DurationMs": 1489,
+      "Detail": {
+        "concurrentRequests": 20,
+        "heldSeats": 4,
+        "counter": 4
+      }
+    },
+    {
+      "Name": "S5-S6: ownership, concurrent release retries and restored quota",
+      "Passed": true,
+      "DurationMs": 1990,
+      "Detail": {
+        "retries": 5,
+        "revisionAfterRelease": 2,
+        "restoredQuota": true
+      }
+    },
+    {
+      "Name": "Expiry primitive: deadline, stale release and expired-quota recovery",
+      "Passed": true,
+      "DurationMs": 3010,
+      "Detail": {
+        "injectedClock": true,
+        "schedulerTested": false,
+        "staleReleaseSafe": true
+      }
+    },
+    {
+      "Name": "Bound order holds cannot be released or expired through buyer operations",
+      "Passed": true,
+      "DurationMs": 1204,
+      "Detail": {
+        "orderIntegrationImplemented": false,
+        "guardVerified": true
+      }
+    }
+  ]
+}

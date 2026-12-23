@@ -2,7 +2,8 @@
 
 Thiết kế cho tài khoản Thái, region Mumbai `ap-south-1`, DynamoDB on-demand.
 Ba bảng bám sơ đồ sơ bộ trong Google Docs; đã tạo và seed trên AWS.
-Xem [bằng chứng triển khai](aws-data-deployment.md). Transaction/counter dưới đây vẫn là thiết kế, chưa implement.
+Xem [bằng chứng triển khai](aws-data-deployment.md). Transaction/counter đã implement và test trực tiếp DynamoDB;
+xem [kết quả giữ ghế](seat-holds.md). Lambda/API và Scheduler chưa deploy.
 
 ## Access patterns
 
@@ -30,8 +31,9 @@ Seats: PK `eventId`, SK `seatId`. Seat thường: `entityType=SEAT`, `price`
 Khi HELD: có `holdId`, `userId`, `expiresAt` (epoch seconds). Khi SOLD bổ sung
 `orderId`. Chưa seed HELD/SOLD.
 
-Counter đề xuất lưu trong Seats cùng partition sự kiện, SK `COUNTER#<CognitoSub>`,
-`entityType=USER_EVENT_COUNTER`, `reservedCount`. S3 dùng filter `entityType=SEAT`
+Counter hiện lưu trong Seats cùng partition sự kiện, SK `COUNTER#<CognitoSub>`,
+`entityType=USER_EVENT_COUNTER`, `reservedCount`, `activeHoldIds` (String Set).
+Set dùng để phục hồi các hold hết hạn đang chiếm quota, thêm/xóa trong cùng transaction. S3 dùng filter `entityType=SEAT`
 để không trả item counter. Limit của DynamoDB tính item đã xét, nên có thể có
 trang rỗng vẫn còn nextToken; client phải đọc đến khi nextToken=null.
 
@@ -40,7 +42,7 @@ trên server, `status`, `expiresAt` epoch seconds, optional `boundOrderId`.
 `ttl` chỉ thêm cho hold đã terminal theo retention được nhóm chốt. Không đặt
 TTL cho hold HELD: nếu xóa item sớm, consumer không còn dữ liệu để nhả ghế/counter.
 
-## Transaction giữ ghế — thiết kế chưa implement trong adapter AWS
+## Transaction giữ ghế — đã implement trong adapter DynamoDB
 
 1. Đọc event/giá từ dữ liệu của Seat. Validate 1–4 seat IDs riêng biệt.
 2. Tạo holdId và expiresAt = server UTC + 10 phút.
@@ -76,8 +78,9 @@ S3 phân trang không phải snapshot nguyên tử của toàn sự kiện. FE p
 trang và reconcile revision với event realtime. Streams và counter filter mới
 được khai báo; chưa có publisher/broadcast hoặc kết quả test cross-account.
 
-## Kiểm chứng cần làm khi có database
+## Kiểm chứng hiện tại và phần còn chờ
 
-TC01–04 bằng nhiều process trên DynamoDB; TC05 hết hạn và scheduler retry;
+TC01–04 đã test DynamoDB thật, gồm 100 request từ 4 OS process. Primitive hết hạn
+đã test với clock inject trên fixture thật; TC05 Scheduler thực tế vẫn còn chờ;
 TC14 payment sát hạn; TC15 event trùng/sai thứ tự. Test RAM trong một process
 không phải bằng chứng cho các transaction thật.

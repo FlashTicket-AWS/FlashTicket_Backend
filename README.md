@@ -12,10 +12,11 @@ Xem [đối chiếu task](docs/plan-alignment.md), [thiết kế DynamoDB](docs/
 [OpenAPI nháp để review](contracts/seat.openapi.yaml) và [hướng dẫn hạ tầng](seat-service/infra/README.md).
 
 Đã thêm Lambda C# .NET 10 đọc DynamoDB, template SAM cho Events/Seats/Holds,
-REST API S1–S3 có Cognito authorizer/CORS, seed conditional và kiểm tra Lambda.
+REST API S1–S6 có Cognito authorizer/CORS, seed conditional và kiểm tra Lambda.
 Đã tạo data stack ở Mumbai (`ap-south-1`) và xác minh 1 event/20 ghế trên AWS.
 Lambda/API và authorizer chưa deploy hoặc kiểm chứng trên AWS thật.
-AWS API chưa có giữ ghế; S4–S6 cần transaction trước khi mở endpoint.
+S4–S6 đã có code transaction và test DynamoDB thật; chưa có endpoint AWS được deploy.
+Xem [giữ/nhả ghế và bằng chứng 100-request race](docs/seat-holds.md).
 Confirm Sale/recovery vẫn chờ nhóm duyệt. Không thay thế User Pool của Minh.
 
 ```powershell
@@ -84,7 +85,7 @@ nhả trùng và thao tác trên hold cũ không ảnh hưởng hold mới. Đ�
 kiểm tra hết hạn ngay, không phải chờ 10 phút. Đây là test trong một process,
 không chứng minh khả năng chịu tải hoặc tính đúng của DynamoDB trên AWS.
 
-## Đã làm
+## Đã làm ở bản RAM local
 
 - S1–S3: danh sách/chi tiết sự kiện và snapshot ghế.
 - S4–S6: giữ 1–4 ghế, đọc hold, bỏ giữ; giá lấy từ server, VND số nguyên.

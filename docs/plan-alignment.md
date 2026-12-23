@@ -21,7 +21,7 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
 | SEAT-03 | Data stack ở Mumbai đã CREATE_COMPLETE; seed và readback 1 event/20 ghế đã đạt trên AWS | Evidence tại aws-data-deployment.md; chưa coi đây là test hold transaction |
 | SEAT-04 | REST API Gateway, Cognito authorizer mặc định, CORS exact origin | Nhận User Pool ARN, App Client ID, CloudFront origin của Minh; test token thật |
 | SEAT-05–07 | Lambda S1–S3 dùng DynamoDB SDK, có phân trang | Test dữ liệu thật, IAM và latency trên AWS |
-| SEAT-08–11 | Nghiệp vụ hold RAM đã có test; transaction design được mô tả | Implement DynamoDB transaction và test nhiều process |
+| SEAT-08–11 | Transaction DynamoDB + handler S4–S6 đã implement; test 100 request/4 process và quota đã đạt | Review contract/counter trước tích hợp Order, deploy API và test Cognito thật |
 | SEAT-12–15 | Streams đã khai báo; các API/event được ghi trong kế hoạch | Scheduler, consumer, bus cross-account, HoldExpired, xử lý payment |
 | SEAT-16–20 | Chưa làm | P1 sau khi MVP đạt yêu cầu |
 | SEAT-21–22 | Có hướng dẫn/test local | Load test, tài liệu kết quả AWS và review |
@@ -29,8 +29,9 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
 ## Những quyết định chưa tự chốt thay nhóm
 
 - Confirm Sale nội bộ và recovery là đề xuất trong Docs, chưa mở endpoint.
-- Cơ chế một hold/một order, counter 4 ghế và GSI cần nhóm review.
-- AWS Lambda chỉ bật ba GET route. Không deploy store RAM hoặc nhận `X-User-Id`.
+- Counter 4 ghế đã có implementation và DB test trong nhánh Thái; vẫn cần nhóm review.
+  Một hold/một order, Confirm Sale và GSI chưa tự chốt thay nhóm.
+- Code/SAM đã khai báo S1–S6; chưa deploy Lambda/API. Không deploy store RAM hoặc nhận `X-User-Id`.
 - S4 đồng bộ 201 trong giai đoạn đầu; SQS/202 thuộc giai đoạn sau.
 - Không đánh dấu OrderPaid là đã bán ghế nếu chưa giải quyết race với hết hạn.
 
