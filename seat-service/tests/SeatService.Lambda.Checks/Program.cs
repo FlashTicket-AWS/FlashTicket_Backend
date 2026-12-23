@@ -138,7 +138,7 @@ sealed class FakeCatalog : ISeatCatalog
     }
 }
 
-sealed class CapturingDynamoClient() : AmazonDynamoDBClient(new BasicAWSCredentials("local", "local"), RegionEndpoint.APSoutheast1)
+sealed class CapturingDynamoClient() : AmazonDynamoDBClient(new BasicAWSCredentials("local", "local"), RegionEndpoint.APSouth1)
 {
     public ScanRequest? Scan { get; private set; }
     public GetItemRequest? Get { get; private set; }

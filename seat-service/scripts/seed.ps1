@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_.-]{3,255}$')][string]$EventsTable,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_.-]{3,255}$')][string]$SeatsTable,
     [Parameter(Mandatory)][string]$AwsProfile,
-    [string]$Region = 'ap-southeast-1',
+    [string]$Region = 'ap-south-1',
     [string]$EndpointUrl
 )
 $ErrorActionPreference = 'Stop'

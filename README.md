@@ -3,6 +3,8 @@ Scalable serverless backend for high-concurrency ticket booking, featuring Seat 
 
 **Thái và Khôi bắt đầu tại [phân công Backend — 46 task](docs/BE_TASKS.md).**
 
+Kết quả mới: [AWS data ở Mumbai](docs/aws-data-deployment.md) và [đối chiếu frontend của Minh](docs/frontend-integration.md).
+
 ## Phần AWS foundation theo kế hoạch nhóm
 
 Nguồn công việc là Google Docs và Master Task Tracker đã thống nhất.
@@ -11,14 +13,15 @@ Xem [đối chiếu task](docs/plan-alignment.md), [thiết kế DynamoDB](docs/
 
 Đã thêm Lambda C# .NET 10 đọc DynamoDB, template SAM cho Events/Seats/Holds,
 REST API S1–S3 có Cognito authorizer/CORS, seed conditional và kiểm tra Lambda.
-Chưa deploy, chưa chạy seed và chưa kiểm chứng authorizer/database trên AWS thật.
+Đã tạo data stack ở Mumbai (`ap-south-1`) và xác minh 1 event/20 ghế trên AWS.
+Lambda/API và authorizer chưa deploy hoặc kiểm chứng trên AWS thật.
 AWS API chưa có giữ ghế; S4–S6 cần transaction trước khi mở endpoint.
 Confirm Sale/recovery vẫn chờ nhóm duyệt. Không thay thế User Pool của Minh.
 
 ```powershell
 dotnet build seat-service/src/SeatService.Lambda
 dotnet run --project seat-service/tests/SeatService.Lambda.Checks
-sam validate --lint --template-file seat-service/infra/template.yaml --region ap-southeast-1
+sam validate --lint --template-file seat-service/infra/template.yaml --region ap-south-1
 sam build --template-file seat-service/infra/template.yaml
 ```
 

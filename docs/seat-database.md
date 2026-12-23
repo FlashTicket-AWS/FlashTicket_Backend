@@ -1,7 +1,8 @@
 # SEAT-02 — thiết kế dữ liệu và access patterns
 
-Thiết kế cho tài khoản Thái, region `ap-southeast-1`, DynamoDB on-demand.
-Ba bảng bám sơ đồ sơ bộ trong Google Docs. Chưa tạo bảng trên AWS.
+Thiết kế cho tài khoản Thái, region Mumbai `ap-south-1`, DynamoDB on-demand.
+Ba bảng bám sơ đồ sơ bộ trong Google Docs; đã tạo và seed trên AWS.
+Xem [bằng chứng triển khai](aws-data-deployment.md). Transaction/counter dưới đây vẫn là thiết kế, chưa implement.
 
 ## Access patterns
 

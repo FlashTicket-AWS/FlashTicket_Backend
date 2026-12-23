@@ -1,0 +1,20 @@
+{
+  "AccountId": "343777948762",
+  "Region": "ap-south-1",
+  "StackName": "flashticket-seat-data-dev",
+  "StackStatus": "CREATE_COMPLETE",
+  "StackCreationTime": "2026-12-23T08:20:03.32+07:00",
+  "EventsTable": "flashticket-seat-data-dev-EventsTable-15X6QKI1EUAOH",
+  "SeatsTable": "flashticket-seat-data-dev-SeatsTable-1A6FSVWL7KTUA",
+  "HoldsTable": "flashticket-seat-data-dev-HoldsTable-16TWG21MF5FU0",
+  "EventId": "evt_01",
+  "DemoEventCount": 1,
+  "DemoSeatCount": 20,
+  "DemoSeatStatus": "AVAILABLE",
+  "DemoSeatPriceVnd": 250000,
+  "HoldCount": 0,
+  "HoldsTtlStatus": "ENABLED",
+  "SeatsStreamViewType": "NEW_AND_OLD_IMAGES",
+  "BillingMode": "PAY_PER_REQUEST",
+  "Verification": "PASS - initial demo fixture and infrastructure readback; not a transaction/load/auth test"
+}

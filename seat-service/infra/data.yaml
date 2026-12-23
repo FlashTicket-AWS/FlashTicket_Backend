@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FlashTicket Seat data foundation - Events, Seats and Holds (Mumbai)
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, test]
+  Owner:
+    Type: String
+    Default: thai
+    AllowedPattern: '[a-zA-Z0-9_-]+'
+Resources:
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: eventId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: eventId, KeyType: HASH}
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: Stage, Value: !Ref Stage}
+  SeatsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: eventId, AttributeType: S}
+        - {AttributeName: seatId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: eventId, KeyType: HASH}
+        - {AttributeName: seatId, KeyType: RANGE}
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: Stage, Value: !Ref Stage}
+  HoldsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: holdId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: holdId, KeyType: HASH}
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: Stage, Value: !Ref Stage}
+Outputs:
+  EventsTableName:
+    Value: !Ref EventsTable
+    Export: {Name: !Sub '${AWS::StackName}-EventsTableName'}
+  EventsTableArn:
+    Value: !GetAtt EventsTable.Arn
+    Export: {Name: !Sub '${AWS::StackName}-EventsTableArn'}
+  SeatsTableName:
+    Value: !Ref SeatsTable
+    Export: {Name: !Sub '${AWS::StackName}-SeatsTableName'}
+  SeatsTableArn:
+    Value: !GetAtt SeatsTable.Arn
+    Export: {Name: !Sub '${AWS::StackName}-SeatsTableArn'}
+  HoldsTableName:
+    Value: !Ref HoldsTable
+    Export: {Name: !Sub '${AWS::StackName}-HoldsTableName'}
+  SeatsStreamArn:
+    Value: !GetAtt SeatsTable.StreamArn
+    Export: {Name: !Sub '${AWS::StackName}-SeatsStreamArn'}

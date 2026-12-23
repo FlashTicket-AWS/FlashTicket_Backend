@@ -18,7 +18,7 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
 | --- | --- | --- |
 | SEAT-01 | Lambda C# .NET 10 riêng; giữ API RAM làm công cụ local | SAM build và deploy trên AWS thật |
 | SEAT-02 | Access patterns, key, schema và transaction design trong `seat-database.md` | Nhóm duyệt counter, bind order và recovery |
-| SEAT-03 | SAM cho Events/Seats/Holds và seed conditional 20 ghế | Tạo bảng và chạy seed trên AWS hoặc DynamoDB Local |
+| SEAT-03 | Data stack ở Mumbai đã CREATE_COMPLETE; seed và readback 1 event/20 ghế đã đạt trên AWS | Evidence tại aws-data-deployment.md; chưa coi đây là test hold transaction |
 | SEAT-04 | REST API Gateway, Cognito authorizer mặc định, CORS exact origin | Nhận User Pool ARN, App Client ID, CloudFront origin của Minh; test token thật |
 | SEAT-05–07 | Lambda S1–S3 dùng DynamoDB SDK, có phân trang | Test dữ liệu thật, IAM và latency trên AWS |
 | SEAT-08–11 | Nghiệp vụ hold RAM đã có test; transaction design được mô tả | Implement DynamoDB transaction và test nhiều process |
@@ -41,5 +41,7 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
 - Lambda mới dùng .NET 10; API/test RAM cũ vẫn .NET 8. Docs chỉ yêu cầu C# .NET,
   không khóa phiên bản. [Runtime được AWS hỗ trợ](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html).
 - Không tự tạo User Pool thay Minh, không dùng wildcard CORS để lách tích hợp.
-- Không deploy trong khi tài khoản còn thông báo hạn chế. $100 credit không tự
-  chứng minh các thao tác IAM, CloudFormation và Lambda đã được cấp quyền.
+- Thái đã chọn Mumbai (`ap-south-1`) theo region được AWS gán cho Project. Data stack
+  đã tạo/seed thành công bằng thao tác được AWS cấp quyền. Lambda/API chưa deploy;
+  banner Settings và quyền dịch vụ khác chưa được kết luận đã khôi phục hoàn toàn.
+- Frontend/Cognito của Minh vẫn ghi Singapore; xem `frontend-integration.md` trước khi tích hợp.
