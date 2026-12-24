@@ -21,10 +21,11 @@ Cập nhật triển khai: data stack Mumbai và seed đã chạy trên AWS; xem
 | --- | --- |
 | Seat Service chạy local | Có API xem sự kiện/ghế, giữ/nhả ghế và hết hạn; lưu RAM, restart mất dữ liệu |
 | Kiểm tra | 7 kiểm tra RAM, 10 kiểm tra handler và HTTP smoke local; 6 nhóm kiểm tra DynamoDB thật đã đạt |
-| Seat Lambda C# .NET 10 | Đã có code dùng DynamoDB SDK cho S1–S3; chưa gọi database thật |
+| Seat Lambda C# .NET 10 | Đã có S1–S6 dùng DynamoDB SDK; transaction đã test database thật, API chưa deploy |
 | Hạ tầng Seat | Data stack đã chạy trên AWS; template S1–S6 import bảng và quyền transaction; Cognito/CORS mới kiểm tra local |
 | Seed | Đã chạy conditional seed và readback 1 event/20 ghế trên AWS Mumbai |
 | Giữ ghế bằng DynamoDB | Đã có transaction S4–S6 và quota, test AWS 100 request/4 process đạt; API/Scheduler chưa deploy |
+| Scheduler SEAT-12 | Code, 7 test local và SAM build đạt; Lambda 403 làm stack rollback, chưa nghiệm thu AWS; xem [seat-scheduler.md](seat-scheduler.md) |
 | Order Service | Chỉ có thư mục/README; chưa có project, API, database, workflow thanh toán hoặc phát vé |
 | AWS | Đã tạo data stack ba bảng ở Mumbai; chưa deploy Lambda/API và chưa kết luận mọi dịch vụ đã được mở quyền |
 | Contract | Có bản nháp; thay đổi trong `contracts/` cần cả nhóm review |

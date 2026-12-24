@@ -18,11 +18,12 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
 | --- | --- | --- |
 | SEAT-01 | Lambda C# .NET 10 riêng; giữ API RAM làm công cụ local | SAM build và deploy trên AWS thật |
 | SEAT-02 | Access patterns, key, schema và transaction design trong `seat-database.md` | Nhóm duyệt counter, bind order và recovery |
-| SEAT-03 | Data stack ở Mumbai đã CREATE_COMPLETE; seed và readback 1 event/20 ghế đã đạt trên AWS | Evidence tại aws-data-deployment.md; chưa coi đây là test hold transaction |
+| SEAT-03 | Data stack ở Mumbai đã UPDATE_COMPLETE; seed và readback 1 event/20 ghế đã đạt trên AWS | Evidence tại aws-data-deployment.md; chưa coi đây là test hold transaction |
 | SEAT-04 | REST API Gateway, Cognito authorizer mặc định, CORS exact origin | Nhận User Pool ARN, App Client ID, CloudFront origin của Minh; test token thật |
 | SEAT-05–07 | Lambda S1–S3 dùng DynamoDB SDK, có phân trang | Test dữ liệu thật, IAM và latency trên AWS |
 | SEAT-08–11 | Transaction DynamoDB + handler S4–S6 đã implement; test 100 request/4 process và quota đã đạt | Review contract/counter trước tích hợp Order, deploy API và test Cognito thật |
-| SEAT-12–15 | Streams đã khai báo; các API/event được ghi trong kế hoạch | Scheduler, consumer, bus cross-account, HoldExpired, xử lý payment |
+| SEAT-12 | Holds Stream đã bật; registrar/expiry worker, retry/DLQ và 7 test local đạt | Lambda 403, stack ROLLBACK_COMPLETE; chưa chạy TC05 thật. Xem [seat-scheduler.md](seat-scheduler.md) |
+| SEAT-13–15 | Seats Stream đã khai báo; các API/event được ghi trong kế hoạch | SeatChanged consumer, bus cross-account, HoldExpired, xử lý payment |
 | SEAT-16–20 | Chưa làm | P1 sau khi MVP đạt yêu cầu |
 | SEAT-21–22 | Có hướng dẫn/test local | Load test, tài liệu kết quả AWS và review |
 

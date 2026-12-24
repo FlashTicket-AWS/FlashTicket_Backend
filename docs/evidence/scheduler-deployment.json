@@ -1,0 +1,76 @@
+{
+  "accountId": "343777948762",
+  "region": "ap-south-1",
+  "dataStackStatus": "UPDATE_COMPLETE",
+  "holdsStreamEnabled": true,
+  "expiryStackStatus": "ROLLBACK_COMPLETE",
+  "expiryStackName": "flashticket-seat-expiry-dev",
+  "deployment": "BLOCKED",
+  "liveExpiryTest": "NOT_RUN",
+  "testFixturesCreated": false,
+  "localExpiryChecksPassed": 7,
+  "localHandlerChecksPassed": 10,
+  "samBuild": "PASS",
+  "failureEvents": [
+    {
+      "resource": "ExpiryFunction",
+      "timestamp": "2026-12-24T07:47:28.42+07:00",
+      "reason": "Resource handler returned message: \"Service returned error code AccessDeniedException (Service: Lambda, Status Code: 403, Request ID: dda89ea9-2fb5-4b84-bd61-5b1e6c3cf678) (SDK Attempt Count: 1)\" (RequestToken: a7974adf-30ac-23fb-4c96-bbfd6ac739b0, HandlerErrorCode: AccessDenied)"
+    }
+  ],
+  "additionalReadChecks": [
+    {
+      "operation": "lambda:GetAccountSettings",
+      "outcome": "403 AccessDeniedException",
+      "message": "None"
+    },
+    {
+      "operation": "lambda:ListFunctions",
+      "outcome": "403 AccessDeniedException",
+      "message": "None"
+    },
+    {
+      "operation": "s3:HeadObject artifact",
+      "outcome": "PASS"
+    }
+  ],
+  "confirmedRootCause": null,
+  "remainingResources": [
+    {
+      "LogicalResourceId": "ExpiryFailures",
+      "ResourceType": "AWS::SQS::Queue",
+      "ResourceStatus": "DELETE_COMPLETE"
+    },
+    {
+      "LogicalResourceId": "ExpiryFunction",
+      "ResourceType": "AWS::Lambda::Function",
+      "ResourceStatus": "DELETE_COMPLETE"
+    },
+    {
+      "LogicalResourceId": "ExpiryLogGroup",
+      "ResourceType": "AWS::Logs::LogGroup",
+      "ResourceStatus": "DELETE_COMPLETE"
+    },
+    {
+      "LogicalResourceId": "ExpiryRole",
+      "ResourceType": "AWS::IAM::Role",
+      "ResourceStatus": "DELETE_COMPLETE"
+    },
+    {
+      "LogicalResourceId": "HoldScheduleGroup",
+      "ResourceType": "AWS::Scheduler::ScheduleGroup",
+      "ResourceStatus": "DELETE_COMPLETE"
+    },
+    {
+      "LogicalResourceId": "RegistrationFailures",
+      "ResourceType": "AWS::SQS::Queue",
+      "ResourceStatus": "DELETE_COMPLETE"
+    },
+    {
+      "LogicalResourceId": "RegistrationLogGroup",
+      "ResourceType": "AWS::Logs::LogGroup",
+      "ResourceStatus": "DELETE_COMPLETE"
+    }
+  ],
+  "artifactBucket": "aws-sam-cli-managed-default-samclisourcebucket-mbpxmbhjar8f"
+}

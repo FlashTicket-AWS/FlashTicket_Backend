@@ -1,5 +1,7 @@
 # SEAT-08–11 — DynamoDB giữ/nhả ghế
 
+> SEAT-12: code registrar/expiry và SAM build đã sẵn sàng; Holds Stream đã bật. Lambda 403 làm expiry stack rollback; chưa có worker/Scheduler chạy thật. Xem [chi tiết và bằng chứng](seat-scheduler.md).
+
 ## Trạng thái thực tế
 
 Đã implement adapter DynamoDB và handler S4–S6 trong `seat-service/src/SeatService.Lambda/`.
@@ -59,7 +61,7 @@ duy trì reservedCount cho SOLD và xóa activeHoldIds; chưa có implementation
 Helper `ExpireIfDue` chỉ nhả hold HELD đã đến hạn, không có boundOrderId. Nó được
 gọi khi đọc hold hoặc khi request mới phát hiện ghế/quota bị chiếm bởi hold quá hạn.
 **Chưa có tác vụ chạy nền sau đúng 10 phút.** Nếu không có request tiếp theo, ghế
-có thể vẫn ở trạng thái HELD đến khi Scheduler được làm ở SEAT-12.
+có thể vẫn ở trạng thái HELD đến khi stack Scheduler SEAT-12 được deploy thành công.
 
 Không đặt TTL cho hold HELD. Hiện terminal hold cũng chưa được tự gắn TTL vì
 retention cần thống nhất; test fixture được cleanup riêng.

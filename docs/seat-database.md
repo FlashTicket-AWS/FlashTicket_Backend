@@ -1,5 +1,7 @@
 # SEAT-02 — thiết kế dữ liệu và access patterns
 
+> SEAT-12: code registrar/expiry và SAM build đã sẵn sàng; Holds Stream đã bật. Lambda 403 làm expiry stack rollback; chưa có worker/Scheduler chạy thật. Xem [chi tiết và bằng chứng](seat-scheduler.md).
+
 Thiết kế cho tài khoản Thái, region Mumbai `ap-south-1`, DynamoDB on-demand.
 Ba bảng bám sơ đồ sơ bộ trong Google Docs; đã tạo và seed trên AWS.
 Xem [bằng chứng triển khai](aws-data-deployment.md). Transaction/counter đã implement và test trực tiếp DynamoDB;

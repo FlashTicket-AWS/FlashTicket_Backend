@@ -3,6 +3,8 @@ Scalable serverless backend for high-concurrency ticket booking, featuring Seat 
 
 **Thái và Khôi bắt đầu tại [phân công Backend — 46 task](docs/BE_TASKS.md).**
 
+SEAT-12: đã có code Scheduler và test local; deploy bị Lambda 403, chưa có worker chạy. Xem [trạng thái và cách tiếp tục](docs/seat-scheduler.md).
+
 Kết quả mới: [AWS data ở Mumbai](docs/aws-data-deployment.md) và [đối chiếu frontend của Minh](docs/frontend-integration.md).
 
 ## Phần AWS foundation theo kế hoạch nhóm
@@ -121,5 +123,5 @@ docs/                              Kế hoạch bước tiếp theo
 ```
 
 Code starter đã được đặt trong checkout FlashTicket_Backend trên nhánh `thai`.
-Các file đang là thay đổi local, chưa commit hoặc push. Không commit `bin/` hay `obj/`.
+Code được quản lý trên nhánh `thai`; xem Git history để biết commit đã push. Không commit `bin/` hay `obj/`.
 Không commit access key, `.aws/`, sao kê hoặc file credentials.

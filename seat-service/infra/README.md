@@ -1,5 +1,7 @@
 # Seat infrastructure — Mumbai
 
+> SEAT-12: code registrar/expiry và SAM build đã sẵn sàng; Holds Stream đã bật. Lambda 403 làm expiry stack rollback; chưa có worker/Scheduler chạy thật. Xem [chi tiết và bằng chứng](../../docs/seat-scheduler.md).
+
 Seat Service của Thái dùng **Mumbai (`ap-south-1`)** theo quyết định trong chat,
 vì tài khoản Project được AWS gán region này. Kế hoạch Google Docs ban đầu là
 Singapore; frontend/Cognito của Minh vẫn ghi Singapore, chưa đổi theo backend.
@@ -93,7 +95,9 @@ Không deploy API RAM hoặc chấp nhận `X-User-Id` trên AWS.
 
 ## Cleanup có chủ đích
 
-Nếu API stack đã deploy, xóa nó trước vì đang import các exports của data stack:
+Nếu expiry stack đã deploy thành công, dừng tạo hold, kiểm tra/dọn các schedule còn chờ và xóa expiry stack trước data stack. API stack cũng import data exports nên cần xóa trước data stack. Không chạy các lệnh này khi vẫn đang dùng dữ liệu:
+
+Nếu API stack đã deploy:
 
 ```powershell
 sam delete --stack-name flashticket-seat-dev --profile flashticket-seat --region ap-south-1

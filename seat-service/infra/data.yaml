@@ -46,6 +46,8 @@ Resources:
         - {AttributeName: holdId, AttributeType: S}
       KeySchema:
         - {AttributeName: holdId, KeyType: HASH}
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
       TimeToLiveSpecification:
         AttributeName: ttl
         Enabled: true
@@ -69,6 +71,9 @@ Outputs:
   HoldsTableName:
     Value: !Ref HoldsTable
     Export: {Name: !Sub '${AWS::StackName}-HoldsTableName'}
+  HoldsStreamArn:
+    Value: !GetAtt HoldsTable.StreamArn
+    Export: {Name: !Sub '${AWS::StackName}-HoldsStreamArn'}
   SeatsStreamArn:
     Value: !GetAtt SeatsTable.StreamArn
     Export: {Name: !Sub '${AWS::StackName}-SeatsStreamArn'}

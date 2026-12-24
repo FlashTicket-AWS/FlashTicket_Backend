@@ -1,0 +1,226 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FlashTicket SEAT-12 - per-hold expiry schedules, stream registration, retry and failure queues
+Parameters:
+  DataStackName:
+    Type: String
+    Default: flashticket-seat-data-dev
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, test]
+  Owner:
+    Type: String
+    Default: thai
+Resources:
+  HoldScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub 'flashticket-seat-holds-${Stage}'
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+  RegistrationFailures:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+  ExpiryFailures:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Owner, Value: !Ref Owner}
+  ExpiryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-expire'
+      RetentionInDays: 7
+  RegistrationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-register'
+      RetentionInDays: 7
+  ExpiryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ExpireExactHold
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-expire:*'
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource:
+                  Fn::Sub:
+                    - 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}'
+                    - Table: {Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'}
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource:
+                  - {Fn::ImportValue: !Sub '${DataStackName}-SeatsTableArn'}
+                  - Fn::Sub:
+                      - 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}'
+                      - Table: {Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'}
+                Condition:
+                  ForAnyValue:StringEquals:
+                    dynamodb:EnclosingOperation: [TransactWriteItems]
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt ExpiryFailures.Arn
+  ExpiryFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ExpiryLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-expire'
+      CodeUri: ../src/SeatService.Lambda/
+      Handler: SeatService.Lambda::SeatService.Lambda.ExpiryFunction::Handle
+      Runtime: dotnet10
+      MemorySize: 256
+      Timeout: 20
+      Role: !GetAtt ExpiryRole.Arn
+      Environment:
+        Variables:
+          EVENTS_TABLE: {Fn::ImportValue: !Sub '${DataStackName}-EventsTableName'}
+          SEATS_TABLE: {Fn::ImportValue: !Sub '${DataStackName}-SeatsTableName'}
+          HOLDS_TABLE: {Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'}
+      Tags:
+        Project: flashticket
+        Owner: !Ref Owner
+  ExpiryAsyncFailures:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref ExpiryFunction
+      Qualifier: '$LATEST'
+      MaximumEventAgeInSeconds: 3600
+      MaximumRetryAttempts: 2
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt ExpiryFailures.Arn
+  SchedulerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !GetAtt HoldScheduleGroup.Arn
+      Policies:
+        - PolicyName: InvokeExpiryOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt ExpiryFunction.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt ExpiryFailures.Arn
+  RegistrationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RegisterHoldScheduleOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-register:*'
+              - Effect: Allow
+                Action: [dynamodb:DescribeStream, dynamodb:GetRecords, dynamodb:GetShardIterator, dynamodb:ListStreams]
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-HoldsStreamArn'}
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource:
+                  Fn::Sub:
+                    - 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Table}'
+                    - Table: {Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'}
+              - Effect: Allow
+                Action: [scheduler:CreateSchedule, scheduler:GetSchedule]
+                Resource: !Sub 'arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${HoldScheduleGroup}/expire-*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt SchedulerInvokeRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: scheduler.amazonaws.com
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt RegistrationFailures.Arn
+  RegistrationFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: RegistrationLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-register'
+      CodeUri: ../src/SeatService.Lambda/
+      Handler: SeatService.Lambda::SeatService.Lambda.HoldScheduleFunction::Handle
+      Runtime: dotnet10
+      MemorySize: 256
+      Timeout: 30
+      Role: !GetAtt RegistrationRole.Arn
+      Environment:
+        Variables:
+          HOLDS_TABLE: {Fn::ImportValue: !Sub '${DataStackName}-HoldsTableName'}
+          SCHEDULE_GROUP: !Ref HoldScheduleGroup
+          EXPIRY_FUNCTION_ARN: !GetAtt ExpiryFunction.Arn
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
+          EXPIRY_FAILURE_QUEUE_ARN: !GetAtt ExpiryFailures.Arn
+      Events:
+        NewHolds:
+          Type: DynamoDB
+          Properties:
+            Stream: {Fn::ImportValue: !Sub '${DataStackName}-HoldsStreamArn'}
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 10
+            MaximumRetryAttempts: 5
+            MaximumRecordAgeInSeconds: 3600
+            BisectBatchOnFunctionError: true
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT"],"dynamodb":{"NewImage":{"status":{"S":["HELD"]}}}}'
+            DestinationConfig:
+              OnFailure:
+                Type: SQS
+                Destination: !GetAtt RegistrationFailures.Arn
+      Tags:
+        Project: flashticket
+        Owner: !Ref Owner
+Outputs:
+  ExpiryFunctionName:
+    Value: !Ref ExpiryFunction
+  RegistrationFunctionName:
+    Value: !Ref RegistrationFunction
+  ScheduleGroupName:
+    Value: !Ref HoldScheduleGroup
+  RegistrationFailureQueueUrl:
+    Value: !Ref RegistrationFailures
+  ExpiryFailureQueueUrl:
+    Value: !Ref ExpiryFailures

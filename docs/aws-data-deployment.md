@@ -1,5 +1,7 @@
 # AWS Seat data — kết quả triển khai thực tế
 
+> SEAT-12: code registrar/expiry và SAM build đã sẵn sàng; Holds Stream đã bật. Lambda 403 làm expiry stack rollback; chưa có worker/Scheduler chạy thật. Xem [chi tiết và bằng chứng](seat-scheduler.md).
+
 ## Phạm vi đã thực hiện
 
 Thái chọn dùng Mumbai vì tài khoản Project được gán region `ap-south-1`.
@@ -8,7 +10,7 @@ Cognito của Minh và Khôi.
 
 - Profile local: `flashticket-seat`, region mặc định đã đổi sang `ap-south-1`.
 - Account ID đã xác minh: `343777948762`.
-- CloudFormation stack: `flashticket-seat-data-dev`, trạng thái **CREATE_COMPLETE**.
+- CloudFormation stack: `flashticket-seat-data-dev`, trạng thái **UPDATE_COMPLETE** sau khi bật Holds Stream tại chỗ cho SEAT-12.
 - Chỉ tạo ba bảng dữ liệu Seat. Chưa deploy Lambda/API, Scheduler, EventBridge
   consumer, realtime hoặc tài nguyên của Order/Frontend.
 

@@ -14,6 +14,12 @@
         "resolved": "3.4.0",
         "contentHash": "6fJGF73aKUBgENi1UIdS93LuYeEHUCHZEJh0QBAlCavUV5XQzA5kWqawAYAKNz4AAyIrLQeUg2bmD9T/g6mXVg=="
       },
+      "Amazon.Lambda.DynamoDBEvents": {
+        "type": "Direct",
+        "requested": "[4.0.0, )",
+        "resolved": "4.0.0",
+        "contentHash": "D1ND+XYyQ4fgZqITcxVE/BekVKOXAb65pxslCHY3wG4Vof9p0hoie/B/CscfzUJFndU+82vO4X3Pf1QZiNHpEA=="
+      },
       "Amazon.Lambda.Serialization.SystemTextJson": {
         "type": "Direct",
         "requested": "[3.0.1, )",
@@ -28,6 +34,15 @@
         "requested": "[4.1.100.1, )",
         "resolved": "4.1.100.1",
         "contentHash": "XH2CZKTYWoFl1eVP1AHQ2fnd11oF5G9mWhgzpWzfqNMnhVIQMc13GjjEVEpxNWRF/M7MMz5VdPw67/IIW9HKHw==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.100.2, 5.0.0)"
+        }
+      },
+      "AWSSDK.Scheduler": {
+        "type": "Direct",
+        "requested": "[4.1.100.1, )",
+        "resolved": "4.1.100.1",
+        "contentHash": "7U2cHC17tu0NUWeiZdju2dH6CfcdO2cXZu+/RTUsXZyfAUFPZ3XyWjHZ5bguHCjn32F5/hqYsxu2+PeGDVLB1A==",
         "dependencies": {
           "AWSSDK.Core": "[4.1.100.2, 5.0.0)"
         }

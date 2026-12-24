@@ -134,12 +134,13 @@ public sealed class DynamoDbHolds(IAmazonDynamoDB client, string eventsTable, st
         await Finish(hold, hold.ExpiresAt <= clock.GetUtcNow());
     }
 
-    // Reusable expiry primitive; no Scheduler has been deployed yet.
-    public async Task<bool> ExpireIfDue(string holdId, string eventId, string? userId)
+    // The optional deadline prevents an old scheduled event from applying to a changed hold.
+    public async Task<bool> ExpireIfDue(string holdId, string eventId, string? userId, long? expectedExpiresAt = null)
     {
         var row = await Read(holdsTable, new() { ["holdId"] = S(holdId) });
         if (row.Count == 0) return false;
         var hold = Map(row);
+        if (expectedExpiresAt is not null && hold.ExpiresAt.ToUnixTimeSeconds() != expectedExpiresAt) return false;
         if (hold.EventId != eventId || (userId is not null && hold.UserId != userId) ||
             hold.Status != "HELD" || hold.ExpiresAt > clock.GetUtcNow() || row.ContainsKey("boundOrderId")) return false;
         await Finish(hold, true);
