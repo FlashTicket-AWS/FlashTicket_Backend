@@ -1,0 +1,60 @@
+{
+  "Comment": "Release exactly one hold. mode=EXPIRE (SEAT-12 scheduler: unbound, deadline matches and passed) or mode=ORDER_FAILED (bound to that order). Mirrors DynamoDbHolds.Finish conditions.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Condition": "{% $type($states.input.holdId) = 'string' and $contains($states.input.holdId, /^hold_[A-Za-z0-9_-]{1,100}$/) and (($states.input.mode = 'EXPIRE' and $type($states.input.expiresAt) = 'number') or ($states.input.mode = 'ORDER_FAILED' and $type($states.input.orderId) = 'string' and $contains($states.input.orderId, /^ord_[A-Za-z0-9_-]{1,100}$/))) %}",
+          "Next": "ReadHold",
+          "Assign": { "holdId": "{% $states.input.holdId %}", "mode": "{% $states.input.mode %}", "orderId": "{% $type($states.input.orderId) = 'string' ? $states.input.orderId : '' %}", "deadline": "{% $type($states.input.expiresAt) = 'number' ? $states.input.expiresAt : 0 %}", "attempt": 0, "waited": false }
+        }
+      ],
+      "Default": "InvalidRequest"
+    },
+    "ReadHold": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Arguments": { "TableName": "${HoldsTable}", "ConsistentRead": true, "Key": { "holdId": { "S": "{% $holdId %}" } } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Assign": { "item": "{% $exists($states.result.Item) ? $states.result.Item : {} %}" },
+      "Next": "Classify"
+    },
+    "Classify": {
+      "Type": "Choice",
+      "Choices": [
+        { "Condition": "{% $not($exists($item.holdId)) %}", "Next": "Noop", "Assign": { "reason": "HOLD_NOT_FOUND" } },
+        { "Condition": "{% $item.status.S = 'RELEASED' or $item.status.S = 'EXPIRED' %}", "Next": "Noop", "Assign": { "reason": "ALREADY_FINISHED" } },
+        { "Condition": "{% $item.status.S != 'HELD' %}", "Next": "Noop", "Assign": { "reason": "NOT_RELEASABLE" } },
+        { "Condition": "{% $mode = 'EXPIRE' and $exists($item.boundOrderId) %}", "Next": "Noop", "Assign": { "reason": "ORDER_BOUND" } },
+        { "Condition": "{% $mode = 'EXPIRE' and $number($item.expiresAt.N) != $deadline %}", "Next": "Noop", "Assign": { "reason": "STALE_DEADLINE" } },
+        { "Condition": "{% $mode = 'EXPIRE' and $floor($millis() / 1000) < $deadline and $not($waited) %}", "Next": "WaitForDeadline" },
+        { "Condition": "{% $mode = 'EXPIRE' and $floor($millis() / 1000) < $deadline %}", "Next": "TooEarly" },
+        { "Condition": "{% $mode = 'ORDER_FAILED' and $not($item.boundOrderId.S = $orderId) %}", "Next": "Noop", "Assign": { "reason": "NOT_BOUND_TO_ORDER" } },
+        { "Condition": "{% $attempt >= 3 %}", "Next": "Unresolved" }
+      ],
+      "Default": "Release"
+    },
+    "WaitForDeadline": {
+      "Type": "Wait",
+      "Seconds": "{% $min([$deadline - $floor($millis() / 1000) + 1, 240]) %}",
+      "Assign": { "waited": true },
+      "Next": "ReadHold"
+    },
+    "Release": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:dynamodb:transactWriteItems",
+      "Arguments": "{% ( $now := $string($floor($millis() / 1000)); $user := $item.userId.S; $event := $item.eventId.S; $d := $item.expiresAt.N; $n := $count($item.seatIds.L); $expire := $mode = 'EXPIRE'; $holdValues := $merge([{ ':held': { 'S': 'HELD' }, ':target': { 'S': $expire ? 'EXPIRED' : 'RELEASED' }, ':u': { 'S': $user }, ':d': { 'N': $d }, ':now': { 'N': $now } }, $expire ? {} : { ':o': { 'S': $orderId }, ':why': { 'S': 'ORDER_FAILED' } }]); { 'TransactItems': $append($append([{ 'Update': { 'TableName': '${HoldsTable}', 'Key': { 'holdId': { 'S': $holdId } }, 'ConditionExpression': '#s = :held AND userId = :u AND expiresAt = :d AND ' & ($expire ? 'attribute_not_exists(boundOrderId) AND expiresAt <= :now' : 'boundOrderId = :o'), 'UpdateExpression': 'SET #s = :target, finishedAt = :now' & ($expire ? '' : ', releaseReason = :why'), 'ExpressionAttributeNames': { '#s': 'status' }, 'ExpressionAttributeValues': $holdValues } }], $map($item.seatIds.L.S[], function($seat) { { 'Update': { 'TableName': '${SeatsTable}', 'Key': { 'eventId': { 'S': $event }, 'seatId': { 'S': $seat } }, 'ConditionExpression': '#s = :held AND holdId = :h AND userId = :u AND expiresAt = :d', 'UpdateExpression': 'SET #s = :available REMOVE holdId, userId, expiresAt ADD #rev :one', 'ExpressionAttributeNames': { '#s': 'status', '#rev': 'revision' }, 'ExpressionAttributeValues': { ':held': { 'S': 'HELD' }, ':h': { 'S': $holdId }, ':u': { 'S': $user }, ':d': { 'N': $d }, ':available': { 'S': 'AVAILABLE' }, ':one': { 'N': '1' } } } } })), [{ 'Update': { 'TableName': '${SeatsTable}', 'Key': { 'eventId': { 'S': $event }, 'seatId': { 'S': 'COUNTER#' & $user } }, 'ConditionExpression': '#t = :counter AND #c >= :qty AND contains(activeHoldIds, :h)', 'UpdateExpression': 'ADD #c :neg DELETE activeHoldIds :hs', 'ExpressionAttributeNames': { '#t': 'entityType', '#c': 'reservedCount' }, 'ExpressionAttributeValues': { ':counter': { 'S': 'USER_EVENT_COUNTER' }, ':qty': { 'N': $string($n) }, ':neg': { 'N': $string(-$n) }, ':h': { 'S': $holdId }, ':hs': { 'Ss': [$holdId] } } } }]) } ) %}",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Backoff" }],
+      "Next": "Released"
+    },
+    "Backoff": { "Type": "Wait", "Seconds": 1, "Assign": { "attempt": "{% $attempt + 1 %}" }, "Next": "ReadHold" },
+    "Released": { "Type": "Pass", "Output": "{% { 'result': $mode = 'EXPIRE' ? 'EXPIRED' : 'RELEASED', 'holdId': $holdId } %}", "End": true },
+    "Noop": { "Type": "Pass", "Output": "{% { 'result': 'NOOP', 'holdId': $holdId, 'reason': $reason } %}", "End": true },
+    "TooEarly": { "Type": "Fail", "Error": "DeadlineNotReached", "Cause": "Hold deadline has not arrived; retry later." },
+    "Unresolved": { "Type": "Fail", "Error": "ReleaseNotCommitted", "Cause": "Seat release transaction did not commit after retries." },
+    "InvalidRequest": { "Type": "Fail", "Error": "InvalidRequest", "Cause": "Expected holdId with mode EXPIRE+expiresAt or ORDER_FAILED+orderId." }
+  }
+}

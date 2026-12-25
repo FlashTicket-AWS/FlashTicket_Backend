@@ -5,7 +5,7 @@ info:
   description: >-
     Draft for team review, based on the Project Overview. Code implements S1-S6;
     DynamoDB transactions are SDK-tested but Lambda/API is not deployed. No Confirm
-    Sale endpoint is agreed or exposed by this contract. All AWS routes require
+    Sale endpoint is exposed here; Order uses the internal IAM workflows in events-and-internal.md. All AWS routes require
     a Cognito ID token from Minh's User Pool and the agreed App Client.
 security:
   - CognitoIdToken: []
@@ -189,7 +189,7 @@ components:
         seatIds: {type: array, items: {type: string}}
         totalPrice: {type: integer, minimum: 0}
         expiresAt: {type: string, format: date-time}
-        status: {type: string, enum: [HELD, RELEASED, EXPIRED]}
+        status: {type: string, enum: [HELD, RELEASED, EXPIRED, SOLD]}
     Error:
       type: object
       required: [error]

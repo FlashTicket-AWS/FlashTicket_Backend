@@ -14,6 +14,13 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $connection = @('--profile', $AwsProfile, '--region', $Region, '--no-cli-pager')
 $identity = & aws sts get-caller-identity @connection --output json | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $identity.Account -ne $ExpectedAccountId) { throw 'Wrong AWS account or expired session. Nothing deployed.' }
+# SEAT-12 now runs in flashticket-seat-integration-<stage> (Step Functions + Pipes). Both stacks
+# use the same schedule group and Holds Stream, so never deploy this Lambda variant next to it.
+$ErrorActionPreference = 'Continue'
+$null = & aws cloudformation describe-stacks --stack-name "flashticket-seat-integration-$Stage" @connection 2>&1
+$integrationExists = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if ($integrationExists) { throw 'flashticket-seat-integration stack already provides SEAT-12. Remove it first if you really want the Lambda variant.' }
 # Check the currently blocked service before creating/uploading deployment resources again.
 $null = & aws lambda get-account-settings @connection --output json
 if ($LASTEXITCODE -ne 0) { throw 'AWS Lambda access is still denied. Contact AWS Support; no new deployment was attempted.' }

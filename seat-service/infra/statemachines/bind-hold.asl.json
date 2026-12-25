@@ -1,0 +1,68 @@
+{
+  "Comment": "SEAT-14 bind: atomically reserve a live hold for exactly one order before payment. A bound hold is skipped by buyer release and expiry.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Condition": "{% $type($states.input.holdId) = 'string' and $contains($states.input.holdId, /^hold_[A-Za-z0-9_-]{1,100}$/) and $type($states.input.orderId) = 'string' and $contains($states.input.orderId, /^ord_[A-Za-z0-9_-]{1,100}$/) and $type($states.input.userId) = 'string' and $length($states.input.userId) > 0 %}",
+          "Next": "Bind",
+          "Assign": { "holdId": "{% $states.input.holdId %}", "orderId": "{% $states.input.orderId %}", "userId": "{% $states.input.userId %}" }
+        }
+      ],
+      "Default": "InvalidRequest"
+    },
+    "Bind": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${HoldsTable}",
+        "Key": { "holdId": { "S": "{% $holdId %}" } },
+        "ConditionExpression": "#s = :held AND userId = :u AND expiresAt > :now AND (attribute_not_exists(boundOrderId) OR boundOrderId = :o)",
+        "UpdateExpression": "SET boundOrderId = :o, boundAt = if_not_exists(boundAt, :now)",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": {
+          ":held": { "S": "HELD" },
+          ":u": { "S": "{% $userId %}" },
+          ":o": { "S": "{% $orderId %}" },
+          ":now": { "N": "{% $string($floor($millis() / 1000)) %}" }
+        },
+        "ReturnValues": "ALL_NEW"
+      },
+      "Retry": [
+        { "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException", "DynamoDb.ConditionalCheckFailedException"], "MaxAttempts": 0 },
+        { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }
+      ],
+      "Catch": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException", "DynamoDb.ConditionalCheckFailedException"], "Next": "ReadForReason" }],
+      "Assign": { "item": "{% $states.result.Attributes %}" },
+      "Next": "Bound"
+    },
+    "ReadForReason": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Arguments": { "TableName": "${HoldsTable}", "ConsistentRead": true, "Key": { "holdId": { "S": "{% $holdId %}" } } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Assign": { "item": "{% $exists($states.result.Item) ? $states.result.Item : {} %}" },
+      "Next": "Classify"
+    },
+    "Classify": {
+      "Type": "Choice",
+      "Choices": [
+        { "Condition": "{% $not($exists($item.holdId)) or $not($item.userId.S = $userId) %}", "Next": "Rejected", "Assign": { "reason": "HOLD_NOT_FOUND" } },
+        { "Condition": "{% $item.boundOrderId.S = $orderId and ($item.status.S = 'HELD' or $item.status.S = 'SOLD') %}", "Next": "Bound" },
+        { "Condition": "{% $exists($item.boundOrderId) %}", "Next": "Rejected", "Assign": { "reason": "HOLD_BOUND_TO_OTHER_ORDER" } }
+      ],
+      "Default": "NotActive"
+    },
+    "NotActive": { "Type": "Pass", "Assign": { "reason": "HOLD_NOT_ACTIVE" }, "Next": "Rejected" },
+    "InvalidRequest": { "Type": "Pass", "Assign": { "reason": "INVALID_REQUEST" }, "Next": "Rejected" },
+    "Rejected": { "Type": "Pass", "Output": "{% { 'result': 'REJECTED', 'reason': $reason } %}", "End": true },
+    "Bound": {
+      "Type": "Pass",
+      "Output": "{% { 'result': 'BOUND', 'hold': { 'holdId': $item.holdId.S, 'eventId': $item.eventId.S, 'userId': $item.userId.S, 'seatIds': $item.seatIds.L.S[], 'totalPrice': $number($item.totalPrice.N), 'expiresAt': $number($item.expiresAt.N), 'status': $item.status.S, 'boundOrderId': $item.boundOrderId.S } } %}",
+      "End": true
+    }
+  }
+}

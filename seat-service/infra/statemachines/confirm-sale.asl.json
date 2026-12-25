@@ -1,0 +1,52 @@
+{
+  "Comment": "SEAT-14 Confirm Sale: HELD+bound hold -> SOLD seats in one transaction. Idempotent per orderId; SOLD is never rolled back.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Condition": "{% $type($states.input.holdId) = 'string' and $contains($states.input.holdId, /^hold_[A-Za-z0-9_-]{1,100}$/) and $type($states.input.orderId) = 'string' and $contains($states.input.orderId, /^ord_[A-Za-z0-9_-]{1,100}$/) %}",
+          "Next": "ReadHold",
+          "Assign": { "holdId": "{% $states.input.holdId %}", "orderId": "{% $states.input.orderId %}", "attempt": 0 }
+        }
+      ],
+      "Default": "InvalidRequest"
+    },
+    "ReadHold": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Arguments": { "TableName": "${HoldsTable}", "ConsistentRead": true, "Key": { "holdId": { "S": "{% $holdId %}" } } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Assign": { "item": "{% $exists($states.result.Item) ? $states.result.Item : {} %}" },
+      "Next": "Classify"
+    },
+    "Classify": {
+      "Type": "Choice",
+      "Choices": [
+        { "Condition": "{% $not($exists($item.holdId)) %}", "Next": "Rejected", "Assign": { "reason": "HOLD_NOT_FOUND" } },
+        { "Condition": "{% $item.status.S = 'SOLD' and $item.soldOrderId.S = $orderId %}", "Next": "Sold" },
+        { "Condition": "{% $item.status.S != 'HELD' or $not($item.boundOrderId.S = $orderId) %}", "Next": "Rejected", "Assign": { "reason": "HOLD_NOT_BOUND_TO_ORDER" } },
+        { "Condition": "{% $attempt >= 3 %}", "Next": "Unresolved" }
+      ],
+      "Default": "Sell"
+    },
+    "Sell": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:dynamodb:transactWriteItems",
+      "Arguments": "{% ( $now := $string($floor($millis() / 1000)); $user := $item.userId.S; $event := $item.eventId.S; { 'TransactItems': $append($append([{ 'Update': { 'TableName': '${HoldsTable}', 'Key': { 'holdId': { 'S': $holdId } }, 'ConditionExpression': '#s = :held AND boundOrderId = :o', 'UpdateExpression': 'SET #s = :sold, soldOrderId = :o, finishedAt = :now', 'ExpressionAttributeNames': { '#s': 'status' }, 'ExpressionAttributeValues': { ':held': { 'S': 'HELD' }, ':sold': { 'S': 'SOLD' }, ':o': { 'S': $orderId }, ':now': { 'N': $now } } } }], $map($item.seatIds.L.S[], function($seat) { { 'Update': { 'TableName': '${SeatsTable}', 'Key': { 'eventId': { 'S': $event }, 'seatId': { 'S': $seat } }, 'ConditionExpression': '#s = :held AND holdId = :h AND #t = :seat', 'UpdateExpression': 'SET #s = :sold, orderId = :o, soldAt = :now REMOVE expiresAt ADD #rev :one', 'ExpressionAttributeNames': { '#s': 'status', '#t': 'entityType', '#rev': 'revision' }, 'ExpressionAttributeValues': { ':held': { 'S': 'HELD' }, ':sold': { 'S': 'SOLD' }, ':h': { 'S': $holdId }, ':seat': { 'S': 'SEAT' }, ':o': { 'S': $orderId }, ':now': { 'N': $now }, ':one': { 'N': '1' } } } } })), [{ 'Update': { 'TableName': '${SeatsTable}', 'Key': { 'eventId': { 'S': $event }, 'seatId': { 'S': 'COUNTER#' & $user } }, 'ConditionExpression': '#t = :counter AND contains(activeHoldIds, :h)', 'UpdateExpression': 'DELETE activeHoldIds :hs', 'ExpressionAttributeNames': { '#t': 'entityType' }, 'ExpressionAttributeValues': { ':counter': { 'S': 'USER_EVENT_COUNTER' }, ':h': { 'S': $holdId }, ':hs': { 'Ss': [$holdId] } } } }]) } ) %}",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Backoff" }],
+      "Next": "ReadHold"
+    },
+    "Backoff": { "Type": "Wait", "Seconds": 1, "Assign": { "attempt": "{% $attempt + 1 %}" }, "Next": "ReadHold" },
+    "Unresolved": { "Type": "Fail", "Error": "SaleNotConfirmed", "Cause": "Seat transaction did not commit after retries; caller must retry with the same orderId." },
+    "InvalidRequest": { "Type": "Pass", "Assign": { "reason": "INVALID_REQUEST" }, "Next": "Rejected" },
+    "Rejected": { "Type": "Pass", "Output": "{% { 'result': 'REJECTED', 'reason': $reason } %}", "End": true },
+    "Sold": {
+      "Type": "Pass",
+      "Output": "{% { 'result': 'SOLD', 'holdId': $holdId, 'orderId': $orderId, 'eventId': $item.eventId.S, 'seatIds': $item.seatIds.L.S[] } %}",
+      "End": true
+    }
+  }
+}

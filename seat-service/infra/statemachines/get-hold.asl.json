@@ -1,0 +1,40 @@
+{
+  "Comment": "Seat internal S5 for Order (IAM-authorized StartSyncExecution). Returns the canonical hold only to its verified owner.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Condition": "{% $type($states.input.holdId) = 'string' and $contains($states.input.holdId, /^hold_[A-Za-z0-9_-]{1,100}$/) and $type($states.input.userId) = 'string' and $length($states.input.userId) > 0 and $length($states.input.userId) <= 128 %}",
+          "Next": "ReadHold"
+        }
+      ],
+      "Default": "NotFound"
+    },
+    "ReadHold": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Arguments": {
+        "TableName": "${HoldsTable}",
+        "ConsistentRead": true,
+        "Key": { "holdId": { "S": "{% $states.input.holdId %}" } }
+      },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Assign": { "item": "{% $exists($states.result.Item) ? $states.result.Item : {} %}", "userId": "{% $states.input.userId %}" },
+      "Next": "Owned"
+    },
+    "Owned": {
+      "Type": "Choice",
+      "Choices": [{ "Condition": "{% $exists($item.holdId) and $item.userId.S = $userId %}", "Next": "Found" }],
+      "Default": "NotFound"
+    },
+    "Found": {
+      "Type": "Pass",
+      "Output": "{% { 'found': true, 'hold': { 'holdId': $item.holdId.S, 'eventId': $item.eventId.S, 'userId': $item.userId.S, 'seatIds': $item.seatIds.L.S[], 'totalPrice': $number($item.totalPrice.N), 'expiresAt': $number($item.expiresAt.N), 'status': $item.status.S, 'boundOrderId': $item.boundOrderId.S } } %}",
+      "End": true
+    },
+    "NotFound": { "Type": "Pass", "Output": { "found": false }, "End": true }
+  }
+}

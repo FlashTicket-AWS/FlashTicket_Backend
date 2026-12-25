@@ -1,0 +1,55 @@
+{
+  "Comment": "SEAT-12 registrar: Holds Stream INSERT (via EventBridge Pipe) -> one-time EventBridge Scheduler job expire-<holdId> that starts release-hold at the original deadline.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "EachRecord",
+  "States": {
+    "EachRecord": {
+      "Type": "Map",
+      "Items": "{% $type($states.input) = 'array' ? $states.input : [$states.input] %}",
+      "MaxConcurrency": 10,
+      "ItemProcessor": {
+        "ProcessorConfig": { "Mode": "INLINE" },
+        "StartAt": "ReadHold",
+        "States": {
+          "ReadHold": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::dynamodb:getItem",
+            "Arguments": { "TableName": "${HoldsTable}", "ConsistentRead": true, "Key": { "holdId": { "S": "{% $states.input.dynamodb.NewImage.holdId.S %}" } } },
+            "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+            "Assign": {
+              "holdId": "{% $states.input.dynamodb.NewImage.holdId.S %}",
+              "deadline": "{% $number($states.input.dynamodb.NewImage.expiresAt.N) %}",
+              "item": "{% $exists($states.result.Item) ? $states.result.Item : {} %}"
+            },
+            "Next": "Active"
+          },
+          "Active": {
+            "Type": "Choice",
+            "Choices": [
+              {
+                "Condition": "{% $exists($item.holdId) and $item.status.S = 'HELD' and $number($item.expiresAt.N) = $deadline and $not($exists($item.boundOrderId)) %}",
+                "Next": "CreateSchedule"
+              }
+            ],
+            "Default": "Skip"
+          },
+          "CreateSchedule": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::aws-sdk:scheduler:createSchedule",
+            "Arguments": "{% ( $now := $floor($millis() / 1000); $runAt := $deadline <= $now + 15 ? $now + 60 : $deadline; { 'Name': 'expire-' & $holdId, 'GroupName': '${ScheduleGroup}', 'ClientToken': $holdId, 'ScheduleExpression': 'at(' & $fromMillis($runAt * 1000, '[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01]') & ')', 'ScheduleExpressionTimezone': 'UTC', 'FlexibleTimeWindow': { 'Mode': 'OFF' }, 'ActionAfterCompletion': 'DELETE', 'State': 'ENABLED', 'Target': { 'Arn': '${ReleaseHoldArn}', 'RoleArn': '${SchedulerRoleArn}', 'Input': $string({ 'holdId': $holdId, 'mode': 'EXPIRE', 'expiresAt': $deadline }), 'RetryPolicy': { 'MaximumRetryAttempts': 3, 'MaximumEventAgeInSeconds': 3600 }, 'DeadLetterConfig': { 'Arn': '${ExpiryFailuresArn}' } } } ) %}",
+            "Retry": [
+              { "ErrorEquals": ["Scheduler.ConflictException"], "MaxAttempts": 0 },
+              { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }
+            ],
+            "Catch": [{ "ErrorEquals": ["Scheduler.ConflictException"], "Next": "AlreadyScheduled" }],
+            "Output": "{% { 'holdId': $holdId, 'outcome': 'CREATED' } %}",
+            "End": true
+          },
+          "AlreadyScheduled": { "Type": "Pass", "Output": "{% { 'holdId': $holdId, 'outcome': 'ALREADY_EXISTS' } %}", "End": true },
+          "Skip": { "Type": "Pass", "Output": "{% { 'holdId': $holdId, 'outcome': 'NOT_ACTIVE' } %}", "End": true }
+        }
+      },
+      "End": true
+    }
+  }
+}
