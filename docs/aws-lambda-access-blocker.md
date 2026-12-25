@@ -48,3 +48,11 @@ Thank you.
 
 Chưa gửi thông tin này cho Support thay người dùng. Chỉ chủ tài khoản nên gửi
 qua kênh AWS Support đã đăng nhập; không đính kèm credential hoặc giấy tờ ở GitHub.
+
+## Bổ sung khi tiếp quản Order
+
+CloudFormation tạo bảng Orders mới cũng thất bại với thông báo `The security token included in the request is invalid`. Stack `flashticket-order-data-dev` đã ROLLBACK_COMPLETE, chưa có physical table. STS và DynamoDB ListTables trực tiếp vẫn đọc được. Chưa kết luận lỗi này cùng nguyên nhân với Lambda 403; không đổi gói hoặc sửa quyền dựa trên phỏng đoán. Xem [evidence Order](evidence/order-data-deployment.json).
+
+Có thể bổ sung vào case hiện có:
+
+> In addition, CloudFormation failed to create OrdersTable in stack flashticket-order-data-dev, ap-south-1, with the message: The security token included in the request is invalid. Direct STS GetCallerIdentity and DynamoDB ListTables using the same CLI profile still succeed. Please investigate the delegated CloudFormation request as well. I want to remain on the Free Plan.

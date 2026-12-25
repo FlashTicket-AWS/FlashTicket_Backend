@@ -1,5 +1,7 @@
 # Backend — các bước tiếp theo
 
+> Thái đã tiếp quản code Order O1/O3/O4 theo yêu cầu mới. Tiến độ thực tế và phần còn thiếu: [order-service.md](order-service.md). Danh sách phía dưới là lộ trình gốc.
+
 ## Thái
 
 1. Chạy starter local, xem contract và kiểm tra trên Postman.

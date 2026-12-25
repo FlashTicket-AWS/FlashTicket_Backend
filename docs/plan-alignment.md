@@ -47,3 +47,7 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
   đã tạo/seed thành công bằng thao tác được AWS cấp quyền. Lambda/API chưa deploy;
   banner Settings và quyền dịch vụ khác chưa được kết luận đã khôi phục hoàn toàn.
 - Frontend/Cognito của Minh vẫn ghi Singapore; xem `frontend-integration.md` trước khi tích hợp.
+
+## Cập nhật phần Order do Thái tiếp quản
+
+O1/O3/O4 đã có code Lambda, DynamoDB transaction chống trùng hold/order, client Seat HTTPS, ownership và GSI pagination. 8 kiểm tra local và SAM build đạt. CloudFormation tạo bảng Orders lỗi security token, rollback hoàn tất; chưa có API hoặc database Order hoạt động, chưa nghiệm thu Seat/Cognito. Payment, QR/email và bind/Confirm Sale còn phải triển khai/duyệt. Xem [Order Service](order-service.md).

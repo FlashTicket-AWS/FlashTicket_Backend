@@ -5,6 +5,8 @@ Scalable serverless backend for high-concurrency ticket booking, featuring Seat 
 
 SEAT-12: đã có code Scheduler và test local; deploy bị Lambda 403, chưa có worker chạy. Xem [trạng thái và cách tiếp tục](docs/seat-scheduler.md).
 
+Order: đã có code O1/O3/O4 dùng DynamoDB và Seat HTTPS; xem [tiến độ BE2 và giới hạn tích hợp](docs/order-service.md). API chưa deploy; tạo bảng Orders qua CloudFormation đang lỗi security token.
+
 Kết quả mới: [AWS data ở Mumbai](docs/aws-data-deployment.md) và [đối chiếu frontend của Minh](docs/frontend-integration.md).
 
 ## Phần AWS foundation theo kế hoạch nhóm
@@ -103,7 +105,7 @@ không chứng minh khả năng chịu tải hoặc tính đúng của DynamoDB 
   Server chỉ nhận client loopback và chỉ khởi động trong Development.
   Không đưa bản này lên AWS hoặc mở ra Internet.
 - GET sự kiện/ghế hiện công khai trên local; chưa tích hợp Cognito/CORS cho frontend.
-- Chưa có order, payment, SOLD, QR, email, WebSocket, EventBridge, Scheduler AWS.
+- Order O1/O3/O4 đã có code riêng; chưa có Order API AWS, payment, SOLD, QR, email, WebSocket hoặc Scheduler AWS.
   Giới hạn 4 ghế hiện chỉ đếm HELD; phải bổ sung SOLD khi có confirm sale.
 - Confirm Sale/recovery và một hold/một order vẫn cần cả nhóm thống nhất contract.
 - Bản này là khung local cho SEAT-01 và nghiệp vụ ban đầu, chưa coi các task AWS
@@ -117,7 +119,7 @@ seat-service/src/SeatService.Api/    HTTP API local
 seat-service/tests/SeatService.Checks/
 seat-service/src/SeatService.Lambda/ Lambda đọc DynamoDB (S1–S3)
 seat-service/infra/                 SAM template và hướng dẫn deploy khi AWS sẵn sàng
-order-service/                     Phần Khôi, chưa triển khai
+order-service/                     Order O1/O3/O4, Thái tiếp quản; chưa deploy
 contracts/                         API contract nháp để nhóm review
 docs/                              Kế hoạch bước tiếp theo
 ```

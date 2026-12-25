@@ -26,12 +26,12 @@ Cập nhật triển khai: data stack Mumbai và seed đã chạy trên AWS; xem
 | Seed | Đã chạy conditional seed và readback 1 event/20 ghế trên AWS Mumbai |
 | Giữ ghế bằng DynamoDB | Đã có transaction S4–S6 và quota, test AWS 100 request/4 process đạt; API/Scheduler chưa deploy |
 | Scheduler SEAT-12 | Code, 7 test local và SAM build đạt; Lambda 403 làm stack rollback, chưa nghiệm thu AWS; xem [seat-scheduler.md](seat-scheduler.md) |
-| Order Service | Chỉ có thư mục/README; chưa có project, API, database, workflow thanh toán hoặc phát vé |
+| Order Service | Thái tiếp quản: O1/O3/O4 có Lambda/DynamoDB/Seat HTTP client và 8 test local; data deploy lỗi security token, API/payment/vé chưa chạy; xem [order-service.md](order-service.md) |
 | AWS | Đã tạo data stack ba bảng ở Mumbai; chưa deploy Lambda/API và chưa kết luận mọi dịch vụ đã được mở quyền |
 | Contract | Có bản nháp; thay đổi trong `contracts/` cần cả nhóm review |
 
-**Khôi có thể bắt đầu dựng Order Service ngay**, không phải chờ Seat deploy.
-Dùng mock client cho Seat trong test, nhưng không coi mock là tích hợp thành công.
+**Cập nhật theo yêu cầu Thái:** Thái tiếp tục code phần Order trong nhánh `thai`, không đợi Khôi; bảng phân công bên dưới giữ vai trò gốc để đối chiếu tracker. Bản Order hiện có xem [order-service.md](order-service.md).
+Runtime Order gọi Seat HTTPS thật; test doubles chỉ dùng trong project kiểm tra, không coi test local là tích hợp thành công.
 
 ## 2. Ai chịu trách nhiệm phần nào?
 

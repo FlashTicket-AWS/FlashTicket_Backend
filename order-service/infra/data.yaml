@@ -1,0 +1,41 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FlashTicket Order data - no demo orders, no access to Seat tables
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, test]
+  Owner:
+    Type: String
+    Default: thai
+Resources:
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: orderId, AttributeType: S}
+        - {AttributeName: userId, AttributeType: S}
+        - {AttributeName: createdOrderKey, AttributeType: S}
+      KeySchema:
+        - {AttributeName: orderId, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: ByOwner
+          KeySchema:
+            - {AttributeName: userId, KeyType: HASH}
+            - {AttributeName: createdOrderKey, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Service, Value: order}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: Stage, Value: !Ref Stage}
+Outputs:
+  OrdersTableName:
+    Value: !Ref OrdersTable
+    Export: {Name: !Sub '${AWS::StackName}-OrdersTableName'}
+  OrdersTableArn:
+    Value: !GetAtt OrdersTable.Arn
+    Export: {Name: !Sub '${AWS::StackName}-OrdersTableArn'}

@@ -1,0 +1,136 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FlashTicket Order O1 O3 O4 - real DynamoDB and HTTPS Seat client
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, test]
+  DataStackName:
+    Type: String
+    Default: flashticket-order-data-dev
+  CognitoUserPoolArn:
+    Type: String
+    AllowedPattern: 'arn:aws:cognito-idp:[a-z0-9-]+:[0-9]{12}:userpool/[a-z0-9-]+_[A-Za-z0-9]+'
+  CognitoAppClientId:
+    Type: String
+    AllowedPattern: '[a-z0-9]+'
+  CloudFrontOrigin:
+    Type: String
+    AllowedPattern: 'https://[a-z0-9-]+\.cloudfront\.net'
+  SeatApiBaseUrl:
+    Type: String
+    Description: Actual deployed Seat REST API stage URL, same Cognito app client; no query or fragment
+    AllowedPattern: 'https://[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com/(dev|test)'
+Resources:
+  OrderApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Stage
+      EndpointConfiguration: REGIONAL
+      OpenApiVersion: 3.0.1
+      Cors:
+        AllowOrigin: !Sub "'${CloudFrontOrigin}'"
+        AllowHeaders: "'Authorization,Content-Type'"
+        AllowMethods: "'GET,POST,OPTIONS'"
+      Auth:
+        DefaultAuthorizer: SharedCognito
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          SharedCognito:
+            UserPoolArn: !Ref CognitoUserPoolArn
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CloudFrontOrigin}'"
+          ResponseTemplates:
+            application/json: '{"error":{"code":"REQUEST_REJECTED","message":"Request rejected by API Gateway."}}'
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CloudFrontOrigin}'"
+          ResponseTemplates:
+            application/json: '{"error":{"code":"GATEWAY_ERROR","message":"API Gateway could not process the request."}}'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+  OrderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: OrderDataOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-api:*'
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableArn'}
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  Fn::Sub:
+                    - '${TableArn}/index/ByOwner'
+                    - TableArn: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableArn'}
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableArn'}
+                Condition:
+                  ForAnyValue:StringEquals:
+                    dynamodb:EnclosingOperation: [TransactWriteItems]
+  OrderLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      RetentionInDays: 7
+  OrderFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: OrderLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-api'
+      CodeUri: ../src/OrderService.Lambda/
+      Handler: OrderService.Lambda::OrderService.Lambda.Function::Handle
+      Runtime: dotnet10
+      Architectures: [x86_64]
+      Timeout: 20
+      MemorySize: 256
+      Role: !GetAtt OrderRole.Arn
+      Environment:
+        Variables:
+          ORDERS_TABLE: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableName'}
+          COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
+          ALLOWED_ORIGIN: !Ref CloudFrontOrigin
+          SEAT_API_BASE_URL: !Ref SeatApiBaseUrl
+      Events:
+        CreateOrder:
+          Type: Api
+          Properties:
+            RestApiId: !Ref OrderApi
+            Path: /orders
+            Method: post
+        ListOrders:
+          Type: Api
+          Properties:
+            RestApiId: !Ref OrderApi
+            Path: /orders
+            Method: get
+        GetOrder:
+          Type: Api
+          Properties:
+            RestApiId: !Ref OrderApi
+            Path: /orders/{orderId}
+            Method: get
+Outputs:
+  OrderApiBaseUrl:
+    Value: !Sub 'https://${OrderApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}'

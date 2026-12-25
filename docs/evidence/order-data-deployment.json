@@ -1,0 +1,33 @@
+{
+  "accountId": "343777948762",
+  "region": "ap-south-1",
+  "checkedAt": "2026-12-25T00:38:41.0377233+00:00",
+  "stackName": "flashticket-order-data-dev",
+  "stackStatus": "ROLLBACK_COMPLETE",
+  "ordersTableCreated": false,
+  "deployment": "BLOCKED",
+  "rootCause": null,
+  "failureEvents": [
+    {
+      "LogicalResourceId": "OrdersTable",
+      "ResourceStatusReason": "The security token included in the request is invalid",
+      "Timestamp": "2026-12-25T07:35:18.777+07:00"
+    }
+  ],
+  "resources": [
+    {
+      "LogicalResourceId": "OrdersTable",
+      "ResourceStatus": "DELETE_SKIPPED",
+      "PhysicalResourceId": null
+    }
+  ],
+  "directStsRead": "PASS",
+  "directDynamoListTables": "PASS - only original three Seat tables",
+  "localOrderChecksPassed": 8,
+  "samBuild": "PASS",
+  "liveOrderStoreChecks": "NOT_RUN - no Orders table",
+  "seatApiTested": false,
+  "cognitoTested": false,
+  "apiDeployed": false,
+  "testFixturesCreated": false
+}
