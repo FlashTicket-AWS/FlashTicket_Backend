@@ -1,37 +1,42 @@
-# Order API — O1/O3/O4 implementation, chờ nghiệm thu tích hợp
+# Order API — O1–O4 và luồng thanh toán
 
-Base URL lấy từ output OrderApiBaseUrl sau deploy. Hiện chưa có endpoint AWS.
-JSON camelCase, UTC ISO 8601, VND số nguyên. Cognito ID token của cùng app client
-với Seat: `Authorization: Bearer <token>`.
+Base URL lấy từ output `OrderApiBaseUrl` sau deploy. **Chưa có endpoint AWS**: account đang bị chặn
+Lambda và chưa có Cognito của Minh. Workflow phía sau (Step Functions, DynamoDB, S3, EventBridge) đã chạy thật.
+JSON camelCase, UTC ISO 8601, VND số nguyên. `Authorization: Bearer <Cognito ID token>`.
 
 | Route | Input | Kết quả |
 | --- | --- | --- |
-| POST /orders | JSON chỉ có `holdId` | 201 Order mới hoặc 200 Order cũ của cùng hold/owner; Location trỏ /orders/{orderId} |
+| POST /orders | JSON chỉ có `holdId` | 201 Order mới hoặc 200 Order cũ của cùng hold/owner; `Location` |
+| POST /orders/{orderId}/pay | Header `Idempotency-Key` (8–128 ký tự `A-Za-z0-9_-`), JSON chỉ có `paymentMethod` | 202 Order `PROCESSING`; 200 khi đã xong (PAID/FAILED) |
 | GET /orders/{orderId} | orderId | 200 Order; người khác hoặc không có đều 404 |
-| GET /orders | limit 1–100, nextToken tùy chọn | 200 `{orders: Order[], nextToken: string hoặc null}`; chỉ user đã đăng nhập |
+| GET /orders | limit 1–100, nextToken tùy chọn | 200 `{orders, nextToken}`; chỉ user đã đăng nhập |
 
-Order gồm `orderId`, `holdId`, `eventId`, `userId`, `seatIds`, `totalPrice`,
-`currency=VND`, `status=PENDING`, `createdAt`, `expiresAt` gốc của hold.
-Không nhận userId, email, seatIds, giá hoặc trạng thái từ POST body.
+`paymentMethod` là token của **cổng thanh toán giả lập** theo yêu cầu đồ án: `sim_ok` duyệt,
+`sim_decline` từ chối. Không nhận số thẻ, số tiền hoặc giá từ client.
 
-PENDING là snapshot tạo đơn, **chưa bind giữ ghế** và không chứng minh hold còn
-hiệu lực tại thời điểm đọc. Retry cùng hold không kéo dài expiresAt. Danh sách
-GSI có thể chậm hơn GET theo ID. Giữ nextToken nguyên vẹn khi gọi trang tiếp.
+Order: `orderId, holdId, eventId, userId, seatIds, totalPrice, currency=VND, status, createdAt, expiresAt`
+và khi có: `paymentMethod, paymentResult, failureReason, refundStatus, emailStatus, paidAt,
+tickets[{ticketId, seatId, qrContent}]`. Không trả email hoặc Idempotency-Key.
 
-Lỗi dùng `{ "error": { "code": "...", "message": "..." } }`:
+Trạng thái: `PENDING → PROCESSING → PAID | FAILED`, `PENDING → EXPIRED` (khi Seat phát HoldExpired).
+Client poll GET /orders/{orderId} sau 202 cho tới PAID/FAILED. `qrContent` (`FT1:<ticketId>:<code>`)
+là nội dung để render mã QR; chỉ owner xem được.
+
+Idempotency: một order chỉ có một lần thanh toán. Retry cùng key và cùng payload trả trạng thái hiện tại;
+key khác → 409 `PAYMENT_ALREADY_SUBMITTED`; cùng key khác payload → 422 `IDEMPOTENCY_KEY_REUSED`.
+Workflow dùng `orderId` làm tên execution nên không thể chạy hai lần.
 
 | HTTP | Code |
 | --- | --- |
-| 400 | INVALID_REQUEST |
+| 400 | INVALID_REQUEST, IDEMPOTENCY_KEY_REQUIRED, INVALID_PAYMENT_METHOD |
 | 401 | UNAUTHORIZED |
 | 404 | HOLD_NOT_FOUND, ORDER_NOT_FOUND, ROUTE_NOT_FOUND |
-| 409 | HOLD_NOT_ACTIVE |
+| 409 | HOLD_NOT_ACTIVE, ORDER_EXPIRED, PAYMENT_ALREADY_SUBMITTED |
+| 422 | IDEMPOTENCY_KEY_REUSED |
 | 502 | INVALID_SEAT_RESPONSE |
-| 503 | SEAT_UNAVAILABLE, SEAT_AUTH_UNAVAILABLE, ORDER_BUSY, ORDER_UNAVAILABLE |
+| 503 | SEAT_UNAVAILABLE, ORDER_BUSY, ORDER_UNAVAILABLE, PAYMENT_UNAVAILABLE |
 
-Khi POST timeout/503, retry cùng holdId; không chuyển sang hold khác để giải
-quyết kết quả ghi không rõ. Transaction claim giúp request tiếp tìm lại order.
-Không coi 503 là bằng chứng chắc chắn chưa ghi dữ liệu.
-
-Chưa có route `/pay`, vé, check-in hoặc internal bind/Confirm Sale. Contract
-này cần review Cognito/delegation với Minh; không thay contract public Seat.
+`failureReason`: `PAYMENT_DECLINED`, `HOLD_NOT_ACTIVE`, `HOLD_NOT_FOUND`, `PRICE_MISMATCH`, `SALE_NOT_CONFIRMED`.
+`emailStatus`: `SENT`, `FAILED`, `SKIPPED`; email lỗi không đổi PAID và không mất vé.
+Khi POST timeout/503, retry cùng holdId hoặc cùng Idempotency-Key; không coi 503 là chắc chắn chưa ghi.
+Cancel/refund, voucher, check-in, transfer, wallet và dashboard (P1) chưa có route.

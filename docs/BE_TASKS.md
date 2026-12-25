@@ -25,9 +25,9 @@ Cập nhật triển khai: data stack Mumbai và seed đã chạy trên AWS; xem
 | Hạ tầng Seat | Data stack đã chạy trên AWS; template S1–S6 import bảng và quyền transaction; Cognito/CORS mới kiểm tra local |
 | Seed | Đã chạy conditional seed và readback 1 event/20 ghế trên AWS Mumbai |
 | Giữ ghế bằng DynamoDB | Đã có transaction S4–S6 và quota, test AWS 100 request/4 process đạt; API/Scheduler chưa deploy |
-| Scheduler SEAT-12 | Code, 7 test local và SAM build đạt; Lambda 403 làm stack rollback, chưa nghiệm thu AWS; xem [seat-scheduler.md](seat-scheduler.md) |
-| Order Service | Thái tiếp quản: O1/O3/O4 có Lambda/DynamoDB/Seat HTTP client và 8 test local; data deploy lỗi security token, API/payment/vé chưa chạy; xem [order-service.md](order-service.md) |
-| AWS | Đã tạo data stack ba bảng ở Mumbai; chưa deploy Lambda/API và chưa kết luận mọi dịch vụ đã được mở quyền |
+| Scheduler SEAT-12 | Chạy thật bằng Step Functions + Pipes + Scheduler; TC05 đạt trên AWS; xem [seat-scheduler.md](seat-scheduler.md) |
+| Order Service | Thái tiếp quản: O1–O4 code + payment workflow, vé, S3, event, HoldExpired chạy thật; E2E 5/5 trên AWS; API chờ Lambda/Cognito; xem [order-service.md](order-service.md) |
+| AWS | Data Seat/Order, integration và workflow stacks đã chạy; account bị chặn compute (Lambda/ECS/EC2), xem [aws-lambda-access-blocker.md](aws-lambda-access-blocker.md) |
 | Contract | Có bản nháp; thay đổi trong `contracts/` cần cả nhóm review |
 
 **Cập nhật theo yêu cầu Thái:** Thái tiếp tục code phần Order trong nhánh `thai`, không đợi Khôi; bảng phân công bên dưới giữ vai trò gốc để đối chiếu tracker. Bản Order hiện có xem [order-service.md](order-service.md).

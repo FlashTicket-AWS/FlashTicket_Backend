@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using Amazon;
@@ -7,27 +6,29 @@ using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
+using Amazon.StepFunctions;
+using Amazon.StepFunctions.Model;
 using OrderService.Lambda;
 
 var passed = 0;
 var now = DateTimeOffset.Parse("2026-12-24T01:00:00Z");
 var hold = new HoldSnapshot("hold_live", "evt_live", "buyer", ["A02", "A01"], 500000, now.AddMinutes(5), "HELD");
-var store = new MemoryStore(); var seat = new SeatStub(hold); var service = new Orders(store, seat, new FixedClock(now));
-var result = await service.Create("hold_live", "buyer", "Bearer token");
+var store = new MemoryStore(); var seat = new SeatStub(hold); var workflow = new WorkflowStub(); var service = new Orders(store, seat, new FixedClock(now), workflow);
+var result = await service.Create("hold_live", "buyer");
 Assert(result.Created && result.Order.TotalPrice == 500000 && result.Order.Currency == "VND" && result.Order.Status == "PENDING" && result.Order.SeatIds.SequenceEqual(["A01", "A02"]), "Order must use canonical Seat data.");
 Pass("create uses Seat owner, seats, deadline and server price");
-var repeated = await service.Create("hold_live", "buyer", "Bearer token");
+var repeated = await service.Create("hold_live", "buyer");
 Assert(!repeated.Created && repeated.Order.OrderId == result.Order.OrderId && seat.Calls == 1, "Retry must reuse the claim.");
-await Reject(() => service.Create("hold_live", "other", "Bearer token"), 404);
+await Reject(() => service.Create("hold_live", "other"), 404);
 await Reject(() => service.Get(result.Order.OrderId, "other"), 404);
 Pass("same hold retries reuse one order and ownership cannot be bypassed");
-foreach (var bad in new[] { hold with { UserId = "other" }, hold with { Status = "RELEASED" }, hold with { ExpiresAt = now }, hold with { SeatIds = ["A01", "A01"] } })
+foreach (var bad in new[] { hold with { UserId = "other" }, hold with { Status = "RELEASED" }, hold with { ExpiresAt = now }, hold with { BoundOrderId = "ord_other" }, hold with { SeatIds = ["A01", "A01"] } })
 {
     var isolated = new MemoryStore();
-    await Reject(() => new Orders(isolated, new SeatStub(bad), new FixedClock(now)).Create("hold_live", "buyer", "Bearer token"), bad.UserId != "buyer" ? 404 : bad.SeatIds.Distinct().Count() == 1 && bad.SeatIds.Length == 2 ? 502 : 409);
+    await Reject(() => new Orders(isolated, new SeatStub(bad), new FixedClock(now)).Create("hold_live", "buyer"), bad.UserId != "buyer" ? 404 : bad.SeatIds.Distinct().Count() == 1 && bad.SeatIds.Length == 2 ? 502 : 409);
     Assert(isolated.Writes == 0, "Rejected hold must not write.");
 }
-Pass("foreign, released, expired and malformed holds never write an order");
+Pass("foreign, released, expired, bound and malformed holds never write an order");
 var function = new Function(service, "https://site.cloudfront.net", "client");
 var unauthorized = Request("POST", "/orders", "{\"holdId\":\"hold_live\"}"); unauthorized.RequestContext.Authorizer = null;
 Assert((await function.Handle(unauthorized, new Context())).StatusCode == 401, "Missing authorizer accepted.");
@@ -38,19 +39,39 @@ foreach (var body in new[] { "{\"holdId\":\"hold_live\",\"totalPrice\":1}", "nul
 Pass("handler rejects missing/wrong authorizer and client-supplied pricing");
 var response = await function.Handle(Request("POST", "/orders", "{\"holdId\":\"hold_live\"}"), new Context());
 Assert(response.StatusCode == 200 && response.Headers["Location"].EndsWith(result.Order.OrderId) && response.Headers["Access-Control-Allow-Origin"] == "https://site.cloudfront.net", "Invalid replay response.");
-Assert((await function.Handle(Request("POST", "/orders/{orderId}/pay"), new Context())).StatusCode == 404, "Unimplemented payment must not claim success.");
-Pass("handler returns stable replay, Location, exact CORS and no payment success fallback");
-var transport = new Transport(); var httpSeat = new SeatClient(new HttpClient(transport), "https://seat.execute-api.ap-south-1.amazonaws.com/dev");
-transport.Body = JsonSerializer.Serialize(hold, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-var fetched = await httpSeat.GetHold("hold_live", "Bearer private-token");
-Assert(fetched.TotalPrice == 500000 && transport.Uri!.AbsolutePath == "/dev/holds/hold_live" && transport.Authorization == "Bearer private-token", "Wrong Seat delegation.");
-foreach (var status in new[] { HttpStatusCode.Redirect, HttpStatusCode.InternalServerError, HttpStatusCode.Forbidden })
-{ transport.Status = status; await Reject(() => httpSeat.GetHold("hold_live", "Bearer private-token"), 503); }
-transport.Status = HttpStatusCode.OK; transport.Body = new string('x', 17000);
-await Reject(() => httpSeat.GetHold("hold_live", "Bearer private-token"), 502);
-transport.Body = "{}"; // structurally invalid data is rejected by the service, before persistence.
-await Reject(() => new Orders(new MemoryStore(), httpSeat, new FixedClock(now)).Create("hold_live", "buyer", "Bearer private-token"), 404);
-Pass("real HTTP adapter delegates only to the fixed URL and fails closed on redirects/errors/oversized data");
+Pass("handler returns stable replay, Location and exact CORS");
+await Reject(() => service.Pay(result.Order.OrderId, "buyer", null, "sim_ok"), 400);
+await Reject(() => service.Pay(result.Order.OrderId, "buyer", "key-00000001", "card_4242"), 400);
+await Reject(() => service.Pay(result.Order.OrderId, "other", "key-00000001", "sim_ok"), 404);
+Assert(store.Payments == 0 && workflow.Starts.Count == 0, "Rejected payment changed state.");
+var paid = await service.Pay(result.Order.OrderId, "buyer", "key-00000001", "sim_ok");
+var replay = await service.Pay(result.Order.OrderId, "buyer", "key-00000001", "sim_ok");
+Assert(paid.Accepted && paid.Order.Status == "PROCESSING" && replay.Accepted && store.Payments == 1, "Payment was not started exactly once.");
+Assert(workflow.Starts.All(id => id == result.Order.OrderId), "Workflow must be keyed by orderId.");
+await Reject(() => service.Pay(result.Order.OrderId, "buyer", "key-00000002", "sim_ok"), 409);
+await Reject(() => service.Pay(result.Order.OrderId, "buyer", "key-00000001", "sim_decline"), 422);
+Pass("payment needs Idempotency-Key, starts once per order and rejects key reuse with another payload");
+var late = new MemoryStore(); var lateService = new Orders(late, new SeatStub(hold), new FixedClock(now), workflow);
+var lateOrder = (await lateService.Create("hold_live", "buyer")).Order;
+await Reject(() => new Orders(late, new SeatStub(hold), new FixedClock(hold.ExpiresAt.AddSeconds(-10)), workflow).Pay(lateOrder.OrderId, "buyer", "key-00000003", "sim_ok"), 409);
+Assert(late.Payments == 0, "Payment started too close to the hold deadline.");
+var payRequest = Request("POST", "/orders/{orderId}/pay", "{\"paymentMethod\":\"sim_ok\"}");
+payRequest.PathParameters = new Dictionary<string, string> { ["orderId"] = result.Order.OrderId };
+payRequest.Headers["Idempotency-Key"] = "key-00000001";
+var payResponse = await function.Handle(payRequest, new Context());
+Assert(payResponse.StatusCode == 202 && !payResponse.Body.Contains("key-00000001") && !payResponse.Body.Contains("paymentKey"), "Pay response leaked the key or was not 202.");
+payRequest.Body = "{\"paymentMethod\":\"sim_ok\",\"totalPrice\":1}";
+Assert((await function.Handle(payRequest, new Context())).StatusCode == 400, "Client pricing accepted on pay.");
+Pass("payment near the deadline is refused; handler returns 202 without exposing the key");
+var sfn = new CaptureStepFunctions();
+sfn.Output = "{\"found\":true,\"hold\":{\"holdId\":\"hold_live\",\"eventId\":\"evt_live\",\"userId\":\"buyer\",\"seatIds\":[\"A01\"],\"totalPrice\":250000,\"expiresAt\":1798000000,\"status\":\"HELD\"}}";
+var internalSeat = new SeatClient(sfn, "arn:seat-get-hold");
+var fetched = await internalSeat.GetHold("hold_live", "buyer");
+Assert(fetched.TotalPrice == 250000 && fetched.ExpiresAt.ToUnixTimeSeconds() == 1798000000 && sfn.LastInput!.Contains("\"userId\":\"buyer\"") && !sfn.LastInput.Contains("Bearer"), "Wrong internal Seat request.");
+sfn.Output = "{\"found\":false}"; await Reject(() => internalSeat.GetHold("hold_live", "buyer"), 404);
+sfn.Status = SyncExecutionStatus.FAILED; await Reject(() => internalSeat.GetHold("hold_live", "buyer"), 503);
+sfn.Status = SyncExecutionStatus.SUCCEEDED; sfn.Output = "not-json"; await Reject(() => internalSeat.GetHold("hold_live", "buyer"), 502);
+Pass("internal Seat client sends only holdId/userId over IAM and fails closed");
 var db = new CaptureDatabase(); var dbStore = new DynamoDbOrders(db, "orders");
 await dbStore.Create(result.Order);
 Assert(db.LastWrite!.TransactItems.Count == 2 && db.LastWrite.TransactItems.All(t => t.Put.ConditionExpression == "attribute_not_exists(orderId)") && db.LastWrite.TransactItems[1].Put.Item["orderId"].S == "HOLD#hold_live", "Missing atomic uniqueness guard.");
@@ -76,14 +97,14 @@ static async Task Reject(Func<Task> action, int status)
 }
 static APIGatewayProxyRequest Request(string method, string resource, string? body = null) => new()
 {
-    HttpMethod = method, Resource = resource, Body = body, Headers = new Dictionary<string,string> { ["Authorization"]="Bearer token" },
+    HttpMethod = method, Resource = resource, Body = body, Headers = new Dictionary<string,string>(),
     RequestContext = new() { Stage="dev", Authorizer = new() { Claims = new Dictionary<string,string> { ["sub"]="buyer", ["aud"]="client", ["token_use"]="id" } } }
 };
 sealed class FixedClock(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }
 sealed class SeatStub(HoldSnapshot snapshot) : ISeatClient
 {
     public int Calls { get; private set; }
-    public Task<HoldSnapshot> GetHold(string holdId, string authorization, CancellationToken cancellationToken = default) { Calls++; return Task.FromResult(snapshot); }
+    public Task<HoldSnapshot> GetHold(string holdId, string userId, CancellationToken cancellationToken = default) { Calls++; return Task.FromResult(snapshot); }
 }
 sealed class MemoryStore : IOrderStore
 {
@@ -93,13 +114,19 @@ sealed class MemoryStore : IOrderStore
     public Task<OrderItem?> Get(string id) => Task.FromResult(item?.OrderId == id ? item : null);
     public Task<CreateResult> Create(OrderItem order) { Writes++; item ??= order; return Task.FromResult(new CreateResult(item, true)); }
     public Task<OrderPage> List(string owner, int limit, string? token) => Task.FromResult(new OrderPage(item?.UserId == owner ? [item] : [], null));
+    public int Payments { get; private set; }
+    public Task<bool> BeginPayment(string id, string owner, string key, string method, DateTimeOffset at)
+    {
+        if (item is null || item.OrderId != id || item.UserId != owner || item.Status != "PENDING") return Task.FromResult(false);
+        Payments++; item = item with { Status = "PROCESSING", PaymentKey = key, PaymentMethod = method }; return Task.FromResult(true);
+    }
 }
-sealed class Transport : HttpMessageHandler
+sealed class WorkflowStub : IPaymentWorkflow { public List<string> Starts { get; } = []; public Task Start(string orderId) { Starts.Add(orderId); return Task.CompletedTask; } }
+sealed class CaptureStepFunctions() : AmazonStepFunctionsClient(new BasicAWSCredentials("local", "local"), RegionEndpoint.APSouth1)
 {
-    public string Body { get; set; } = "{}"; public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
-    public Uri? Uri { get; private set; } public string? Authorization { get; private set; }
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    { Uri=request.RequestUri; Authorization=request.Headers.Authorization?.ToString(); return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Body) }); }
+    public string Output { get; set; } = "{}"; public SyncExecutionStatus Status { get; set; } = SyncExecutionStatus.SUCCEEDED; public string? LastInput { get; private set; }
+    public override Task<StartSyncExecutionResponse> StartSyncExecutionAsync(StartSyncExecutionRequest request, CancellationToken cancellationToken = default)
+    { LastInput = request.Input; return Task.FromResult(new StartSyncExecutionResponse { Status = Status, Output = Output }); }
 }
 sealed class CaptureDatabase() : AmazonDynamoDBClient(new BasicAWSCredentials("local", "local"), RegionEndpoint.APSouth1)
 {

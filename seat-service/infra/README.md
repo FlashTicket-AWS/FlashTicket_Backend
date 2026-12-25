@@ -1,6 +1,6 @@
 # Seat infrastructure — Mumbai
 
-> SEAT-12: code registrar/expiry và SAM build đã sẵn sàng; Holds Stream đã bật. Lambda 403 làm expiry stack rollback; chưa có worker/Scheduler chạy thật. Xem [chi tiết và bằng chứng](../../docs/seat-scheduler.md).
+> Cập nhật 2026-12-25: stack `flashticket-seat-integration-dev` (`integration.yaml`) chạy SEAT-12 Scheduler, Confirm Sale và HoldExpired/SeatChanged trên AWS, không cần Lambda. Xem [contract](../../contracts/events-and-internal.md).
 
 Seat Service của Thái dùng **Mumbai (`ap-south-1`)** theo quyết định trong chat,
 vì tài khoản Project được AWS gán region này. Kế hoạch Google Docs ban đầu là

@@ -1,0 +1,259 @@
+{
+  "Comment": "ORDER-09 payment workflow (simulated payment provider). Execution name = orderId, so a payment can start only once. Bind hold -> charge -> Confirm Sale -> PAID -> tickets (DynamoDB + private S3) -> email -> OrderPaid. Declines release exactly the bound hold.",
+  "QueryLanguage": "JSONata",
+  "StartAt": "LoadOrder",
+  "States": {
+    "LoadOrder": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Arguments": { "TableName": "${OrdersTable}", "ConsistentRead": true, "Key": { "orderId": { "S": "{% $states.input.orderId %}" } } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Assign": {
+        "o": "{% $exists($states.result.Item) ? $states.result.Item : {} %}",
+        "orderId": "{% $states.input.orderId %}"
+      },
+      "Next": "CheckStatus"
+    },
+    "CheckStatus": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Condition": "{% $o.itemType.S = 'ORDER' and $o.status.S = 'PROCESSING' %}",
+          "Next": "BindHold",
+          "Assign": {
+            "holdId": "{% $o.holdId.S %}", "userId": "{% $o.userId.S %}", "eventId": "{% $o.eventId.S %}",
+            "seatIds": "{% $o.seatIds.L.S[] %}", "totalPrice": "{% $number($o.totalPrice.N) %}",
+            "method": "{% $o.paymentMethod.S %}", "email": "{% $exists($o.email.S) ? $o.email.S : '' %}",
+            "suffix": "{% $substringAfter($o.orderId.S, 'ord_') %}"
+          }
+        }
+      ],
+      "Default": "NothingToDo"
+    },
+    "NothingToDo": { "Type": "Succeed", "Output": "{% { 'orderId': $orderId, 'status': $exists($o.status.S) ? $o.status.S : 'NOT_FOUND', 'action': 'NONE' } %}" },
+    "BindHold": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::states:startExecution.sync:2",
+      "Arguments": { "StateMachineArn": "${BindHoldArn}", "Input": { "holdId": "{% $holdId %}", "userId": "{% $userId %}", "orderId": "{% $orderId %}" } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Assign": { "bind": "{% $states.result.Output %}" },
+      "Next": "BindResult"
+    },
+    "BindResult": {
+      "Type": "Choice",
+      "Choices": [{ "Condition": "{% $bind.result = 'BOUND' and $bind.hold.totalPrice = $totalPrice %}", "Next": "Charge" }],
+      "Default": "NotCharged"
+    },
+    "NotCharged": {
+      "Type": "Pass",
+      "Assign": { "reason": "{% $bind.result = 'BOUND' ? 'PRICE_MISMATCH' : $bind.reason %}", "refund": "NOT_CHARGED" },
+      "Next": "ReleaseIfBound"
+    },
+    "ReleaseIfBound": {
+      "Type": "Choice",
+      "Choices": [{ "Condition": "{% $bind.result = 'BOUND' %}", "Next": "ReleaseHold" }],
+      "Default": "MarkFailed"
+    },
+    "Charge": {
+      "Type": "Choice",
+      "Comment": "Simulated provider (project requirement, no real gateway): sim_ok approves, sim_decline declines.",
+      "Choices": [{ "Condition": "{% $method = 'sim_ok' %}", "Next": "RecordApproved" }],
+      "Default": "RecordDeclined"
+    },
+    "RecordApproved": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${OrdersTable}", "Key": { "orderId": { "S": "{% $orderId %}" } },
+        "ConditionExpression": "#s = :processing",
+        "UpdateExpression": "SET paymentId = :p, paymentResult = :r, chargedAt = if_not_exists(chargedAt, :now)",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": { ":processing": { "S": "PROCESSING" }, ":p": { "S": "{% 'pay_' & $suffix %}" }, ":r": { "S": "APPROVED" }, ":now": { "S": "{% $now() %}" } }
+      },
+      "Retry": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "MaxAttempts": 0 }, { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Next": "ConfirmSale"
+    },
+    "RecordDeclined": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${OrdersTable}", "Key": { "orderId": { "S": "{% $orderId %}" } },
+        "ConditionExpression": "#s = :processing",
+        "UpdateExpression": "SET paymentResult = :r",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": { ":processing": { "S": "PROCESSING" }, ":r": { "S": "DECLINED" } }
+      },
+      "Retry": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "MaxAttempts": 0 }, { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Assign": { "reason": "PAYMENT_DECLINED", "refund": "NOT_CHARGED" },
+      "Next": "ReleaseHold"
+    },
+    "ReleaseHold": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::states:startExecution.sync:2",
+      "Arguments": { "StateMachineArn": "${ReleaseHoldArn}", "Input": { "holdId": "{% $holdId %}", "mode": "ORDER_FAILED", "orderId": "{% $orderId %}" } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 5, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Next": "MarkFailed"
+    },
+    "ConfirmSale": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::states:startExecution.sync:2",
+      "Arguments": { "StateMachineArn": "${ConfirmSaleArn}", "Input": { "holdId": "{% $holdId %}", "orderId": "{% $orderId %}" } },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 5, "BackoffRate": 2, "JitterStrategy": "FULL" }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "SaleUnresolved" }],
+      "Assign": { "sale": "{% $states.result.Output %}" },
+      "Next": "SaleResult"
+    },
+    "SaleUnresolved": {
+      "Type": "Fail",
+      "Error": "SaleConfirmationUnresolved",
+      "Cause": "Payment approved but Seat did not answer. Order stays PROCESSING and the hold stays bound; redrive this execution, do not refund or release."
+    },
+    "SaleResult": {
+      "Type": "Choice",
+      "Choices": [{ "Condition": "{% $sale.result = 'SOLD' %}", "Next": "MarkPaid" }],
+      "Default": "Refund"
+    },
+    "Refund": { "Type": "Pass", "Assign": { "reason": "SALE_NOT_CONFIRMED", "refund": "SIMULATED_REFUNDED" }, "Next": "MarkFailed" },
+    "MarkPaid": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${OrdersTable}", "Key": { "orderId": { "S": "{% $orderId %}" } },
+        "ConditionExpression": "#s IN (:processing, :paid)",
+        "UpdateExpression": "SET #s = :paid, paidAt = if_not_exists(paidAt, :now)",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": { ":processing": { "S": "PROCESSING" }, ":paid": { "S": "PAID" }, ":now": { "S": "{% $now() %}" } }
+      },
+      "Retry": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "MaxAttempts": 0 }, { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 }],
+      "Next": "IssueTickets"
+    },
+    "IssueTickets": {
+      "Type": "Map",
+      "Items": "{% $seatIds %}",
+      "MaxConcurrency": 4,
+      "ItemProcessor": {
+        "ProcessorConfig": { "Mode": "INLINE" },
+        "StartAt": "PutTicket",
+        "States": {
+          "PutTicket": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::dynamodb:putItem",
+            "Arguments": "{% ( $seat := $states.input; $ticketId := 'tkt_' & $suffix & '_' & $seat; { 'TableName': '${TicketsTable}', 'ConditionExpression': 'attribute_not_exists(ticketId)', 'Item': { 'ticketId': { 'S': $ticketId }, 'orderId': { 'S': $orderId }, 'userId': { 'S': $userId }, 'eventId': { 'S': $eventId }, 'seatId': { 'S': $seat }, 'status': { 'S': 'VALID' }, 'qrCode': { 'S': $replace($uuid(), '-', '') & $replace($uuid(), '-', '') }, 'issuedAt': { 'S': $now() }, 's3Key': { 'S': 'tickets/' & $eventId & '/' & $orderId & '/' & $ticketId & '.json' } } } ) %}",
+            "Retry": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "MaxAttempts": 0 }, { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2 }],
+            "Catch": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "Next": "ReadTicket", "Output": "{% $states.input %}" }],
+            "Output": "{% $states.input %}",
+            "Next": "ReadTicket"
+          },
+          "ReadTicket": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::dynamodb:getItem",
+            "Arguments": { "TableName": "${TicketsTable}", "ConsistentRead": true, "Key": { "ticketId": { "S": "{% 'tkt_' & $suffix & '_' & $states.input %}" } } },
+            "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2 }],
+            "Assign": { "t": "{% $states.result.Item %}" },
+            "Next": "StoreTicketDocument"
+          },
+          "StoreTicketDocument": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::aws-sdk:s3:putObject",
+            "Arguments": {
+              "Bucket": "${TicketsBucket}",
+              "Key": "{% $t.s3Key.S %}",
+              "ContentType": "application/json",
+              "ServerSideEncryption": "AES256",
+              "Body": "{% $string({ 'format': 'FLASHTICKET-TICKET-V1', 'ticketId': $t.ticketId.S, 'orderId': $t.orderId.S, 'eventId': $t.eventId.S, 'seatId': $t.seatId.S, 'holderUserId': $t.userId.S, 'issuedAt': $t.issuedAt.S, 'qrContent': 'FT1:' & $t.ticketId.S & ':' & $t.qrCode.S }) %}"
+            },
+            "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 4, "BackoffRate": 2 }],
+            "Output": "{% { 'ticketId': $t.ticketId.S, 'seatId': $t.seatId.S, 'qrContent': 'FT1:' & $t.ticketId.S & ':' & $t.qrCode.S, 's3Key': $t.s3Key.S } %}",
+            "End": true
+          }
+        }
+      },
+      "Assign": { "tickets": "{% $states.result %}" },
+      "Next": "SaveTickets"
+    },
+    "SaveTickets": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${OrdersTable}", "Key": { "orderId": { "S": "{% $orderId %}" } },
+        "UpdateExpression": "SET tickets = :t, ticketsIssuedAt = if_not_exists(ticketsIssuedAt, :now)",
+        "ExpressionAttributeValues": {
+          ":t": { "L": "{% $tickets.{ 'M': { 'ticketId': { 'S': ticketId }, 'seatId': { 'S': seatId }, 'qrContent': { 'S': qrContent }, 's3Key': { 'S': s3Key } } }[] %}" },
+          ":now": { "S": "{% $now() %}" }
+        }
+      },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 }],
+      "Next": "EmailConfigured"
+    },
+    "EmailConfigured": {
+      "Type": "Choice",
+      "Choices": [{ "Condition": "{% $length($email) > 0 and $length('${SenderEmail}') > 0 %}", "Next": "SendEmail" }],
+      "Default": "EmailSkipped"
+    },
+    "SendEmail": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:sesv2:sendEmail",
+      "Arguments": {
+        "FromEmailAddress": "${SenderEmail}",
+        "Destination": { "ToAddresses": ["{% $email %}"] },
+        "Content": { "Simple": {
+          "Subject": { "Charset": "UTF-8", "Data": "{% 'FlashTicket - ve cua don ' & $orderId %}" },
+          "Body": { "Text": { "Charset": "UTF-8", "Data": "{% 'Thanh toan thanh cong. Su kien ' & $eventId & '. Tong ' & $string($totalPrice) & ' VND.\n' & $join($tickets.('Ghe ' & seatId & ': ' & qrContent), '\n') %}" } }
+        } }
+      },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 5, "MaxAttempts": 2, "BackoffRate": 3 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "EmailFailed", "Assign": { "emailError": "{% $states.errorOutput.Error %}" } }],
+      "Next": "EmailSent"
+    },
+    "EmailSent": { "Type": "Pass", "Assign": { "emailStatus": "SENT", "emailError": "" }, "Next": "RecordEmail" },
+    "EmailFailed": { "Type": "Pass", "Assign": { "emailStatus": "FAILED" }, "Next": "RecordEmail" },
+    "EmailSkipped": { "Type": "Pass", "Assign": { "emailStatus": "SKIPPED", "emailError": "NO_VERIFIED_RECIPIENT_OR_SENDER" }, "Next": "RecordEmail" },
+    "RecordEmail": {
+      "Type": "Task",
+      "Comment": "Email outcome never changes PAID or tickets (TC17).",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${OrdersTable}", "Key": { "orderId": { "S": "{% $orderId %}" } },
+        "UpdateExpression": "SET emailStatus = :s, emailError = :e",
+        "ExpressionAttributeValues": { ":s": { "S": "{% $emailStatus %}" }, ":e": { "S": "{% $emailError %}" } }
+      },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Next": "PublishPaid"
+    },
+    "PublishPaid": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Arguments": { "Entries": [{
+        "EventBusName": "${EventBusName}", "Source": "flashticket.order", "DetailType": "OrderPaid",
+        "Detail": "{% { 'version': '1', 'messageId': 'OrderPaid-' & $orderId, 'occurredAt': $now(), 'orderId': $orderId, 'holdId': $holdId, 'eventId': $eventId, 'userId': $userId, 'seatIds': $seatIds, 'totalPrice': $totalPrice, 'currency': 'VND', 'ticketIds': $tickets.ticketId[] } %}"
+      }] },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 5, "BackoffRate": 2 }],
+      "Next": "Paid"
+    },
+    "Paid": { "Type": "Succeed", "Output": "{% { 'orderId': $orderId, 'status': 'PAID', 'ticketIds': $tickets.ticketId[], 'emailStatus': $emailStatus } %}" },
+    "MarkFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Arguments": {
+        "TableName": "${OrdersTable}", "Key": { "orderId": { "S": "{% $orderId %}" } },
+        "ConditionExpression": "#s IN (:processing, :failed)",
+        "UpdateExpression": "SET #s = :failed, failureReason = :why, refundStatus = :refund, failedAt = if_not_exists(failedAt, :now)",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": { ":processing": { "S": "PROCESSING" }, ":failed": { "S": "FAILED" }, ":why": { "S": "{% $reason %}" }, ":refund": { "S": "{% $refund %}" }, ":now": { "S": "{% $now() %}" } }
+      },
+      "Retry": [{ "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "MaxAttempts": 0 }, { "ErrorEquals": ["States.ALL"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 2 }],
+      "Next": "PublishFailed"
+    },
+    "PublishFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Arguments": { "Entries": [{
+        "EventBusName": "${EventBusName}", "Source": "flashticket.order", "DetailType": "OrderFailed",
+        "Detail": "{% { 'version': '1', 'messageId': 'OrderFailed-' & $orderId, 'occurredAt': $now(), 'orderId': $orderId, 'holdId': $holdId, 'eventId': $eventId, 'userId': $userId, 'reason': $reason, 'refundStatus': $refund } %}"
+      }] },
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 5, "BackoffRate": 2 }],
+      "Next": "Failed"
+    },
+    "Failed": { "Type": "Succeed", "Output": "{% { 'orderId': $orderId, 'status': 'FAILED', 'reason': $reason } %}" }
+  }
+}

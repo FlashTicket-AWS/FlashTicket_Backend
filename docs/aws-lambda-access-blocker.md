@@ -1,58 +1,43 @@
-# AWS Lambda access — lỗi cần Support kiểm tra
+# AWS account restrictions — nguyên nhân đã xác định
 
-## Quan sát đã xác nhận
+Account `343777948762`, Mumbai `ap-south-1`, phiên `AccountFullAccessRole` (`aws login`).
+Kiểm tra lại ngày 2026-12-25. Không chia sẻ access key, mật khẩu hoặc mã MFA.
 
-Account `343777948762`, region Mumbai `ap-south-1`, phiên `AccountFullAccessRole`.
-Không chia sẻ access key, mật khẩu hoặc mã MFA trong báo cáo này.
+## 1. Compute bị chặn ở mức account (chưa tự xử lý được)
 
-- DynamoDB và CloudFormation data stack hoạt động, seed/readback đạt.
-- Scheduler ListScheduleGroups hoạt động.
-- IAM role, SQS queue và log group của stack expiry đã được tạo trong lúc deploy,
-  sau đó CloudFormation rollback và xóa chúng.
-- Lambda CreateFunction bị 403 AccessDeniedException.
-- Lambda GetAccountSettings và ListFunctions cũng bị 403, message `None`.
-- HeadObject của artifact S3 trong cùng region đọc được.
-- Chưa xác định được policy/hạn chế tài khoản cụ thể gây lỗi. Không kết luận
-  phải nâng Paid Plan, đổi runtime hoặc tạo IAM user khác.
+| Dịch vụ | Kết quả |
+| --- | --- |
+| Lambda GetAccountSettings/ListFunctions/CreateFunction | 403 `AccessDeniedException`, message `None`; một IAM role mới có quyền Lambda cũng bị 403 |
+| ECS RunTask (Fargate) | `BlockedException: Your account is currently blocked.` |
+| EC2 RunInstances | `Blocked: This account is currently blocked and not recognized as a valid account.` (DryRun vẫn báo "would have succeeded") |
+| App Runner | Explicit deny của SCP tổ chức `p-1v9jffnh` |
 
-Evidence: [scheduler-deployment.json](evidence/scheduler-deployment.json).
-CloudFormation stack lỗi: `flashticket-seat-expiry-dev` (ROLLBACK_COMPLETE).
-Request ID CreateFunction: `dda89ea9-2fb5-4b84-bd61-5b1e6c3cf678`.
-Timestamp từ stack event: `2026-12-24T07:47:28.42+07:00`.
+Thông báo của EC2 cho thấy đây là chặn theo **xác minh tài khoản** (account verification), không phải do thiếu IAM policy.
+Thêm quyền IAM hoặc tạo user khác không giải quyết được; chỉ AWS Support mở được.
 
-## Nội dung có thể bổ sung vào case Support hiện có
+Vẫn hoạt động: DynamoDB, S3, SQS, SNS, Step Functions (Standard/Express), EventBridge
+(bus, rule, Pipes, Scheduler), IAM, CloudWatch Logs, SES (sandbox), CloudFormation (qua service role).
+Toàn bộ workflow Seat/Order đã được làm trên các dịch vụ này; xem [order-service.md](order-service.md).
+
+Nội dung gửi Support (chủ tài khoản tự gửi, chọn **Account and billing → Account verification**):
 
 ```text
-Subject: Lambda access denied in Mumbai on my Free Plan project
-
+Subject: Account blocked for compute services in ap-south-1 (account verification)
 Hello AWS Support,
-
-In account 343777948762, region ap-south-1 (Mumbai), I can use DynamoDB and
-CloudFormation and read my deployment artifact in S3. I am using the project
-AccountFullAccessRole through aws login.
-
-Lambda GetAccountSettings and ListFunctions return HTTP 403 AccessDeniedException
-with message None. CloudFormation CreateFunction for my expiry worker also
-returns HTTP 403 AccessDeniedException.
-
-Failed stack: flashticket-seat-expiry-dev (ROLLBACK_COMPLETE)
-CreateFunction request ID: dda89ea9-2fb5-4b84-bd61-5b1e6c3cf678
-Stack event timestamp: 2026-12-24T07:47:28.42+07:00
-
-Please identify the policy or account/service restriction causing these denials
-and tell me what verification or supported permission changes are required.
-I want to remain on the Free Plan. Please do not upgrade my plan.
-
+In account 343777948762 (ap-south-1), EC2 RunInstances returns "This account is currently blocked
+and not recognized as a valid account", ECS RunTask returns "Your account is currently blocked",
+and Lambda GetAccountSettings / ListFunctions / CreateFunction return 403 AccessDeniedException.
+DynamoDB, S3, Step Functions and EventBridge work normally.
+Failed Lambda request ID: dda89ea9-2fb5-4b84-bd61-5b1e6c3cf678 (2026-12-24T07:47:28+07:00).
+Please tell me what verification is required to unblock the account. I want to remain on the Free Plan.
 Thank you.
 ```
 
-Chưa gửi thông tin này cho Support thay người dùng. Chỉ chủ tài khoản nên gửi
-qua kênh AWS Support đã đăng nhập; không đính kèm credential hoặc giấy tờ ở GitHub.
+## 2. CloudFormation "security token is invalid" — đã xử lý
 
-## Bổ sung khi tiếp quản Order
+Mọi resource (DynamoDB, SQS...) đều lỗi khi CloudFormation dùng token `aws login` được chuyển tiếp,
+còn gọi API trực tiếp thì chạy được. Đã xử lý bằng service role `deploy/flashticket-cfn-deploy`
+([cfn-deploy-role.ps1](../infra/cfn-deploy-role.ps1)). Role chỉ quản lý tài nguyên có tiền tố `flashticket-`.
+Mọi stack deploy qua [deploy-stack.ps1](../infra/deploy-stack.ps1). Bảng Orders đã được tạo thành công theo cách này.
 
-CloudFormation tạo bảng Orders mới cũng thất bại với thông báo `The security token included in the request is invalid`. Stack `flashticket-order-data-dev` đã ROLLBACK_COMPLETE, chưa có physical table. STS và DynamoDB ListTables trực tiếp vẫn đọc được. Chưa kết luận lỗi này cùng nguyên nhân với Lambda 403; không đổi gói hoặc sửa quyền dựa trên phỏng đoán. Xem [evidence Order](evidence/order-data-deployment.json).
-
-Có thể bổ sung vào case hiện có:
-
-> In addition, CloudFormation failed to create OrdersTable in stack flashticket-order-data-dev, ap-south-1, with the message: The security token included in the request is invalid. Direct STS GetCallerIdentity and DynamoDB ListTables using the same CLI profile still succeed. Please investigate the delegated CloudFormation request as well. I want to remain on the Free Plan.
+Lưu ý: role này có thể tạo IAM role `flashticket-*` với inline policy bất kỳ. Chỉ chủ account nên deploy bằng role này.

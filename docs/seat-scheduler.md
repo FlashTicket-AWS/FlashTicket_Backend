@@ -1,5 +1,12 @@
 # SEAT-12 — tự nhả hold bằng EventBridge Scheduler
 
+> **Cập nhật 2026-12-25: SEAT-12 đã chạy thật.** Bản không cần Lambda nằm trong stack
+> `flashticket-seat-integration-dev`: Holds Stream → Pipe → `seat-schedule-expiry` (Express)
+> → Scheduler `expire-<holdId>` → `seat-release-hold` (mode EXPIRE). TC05 đã đạt trên AWS:
+> hold được nhả 28 giây sau deadline, order PENDING thành EXPIRED, hold SOLD không bị đụng tới
+> ([evidence](evidence/order-e2e-aws.json)). Phần dưới mô tả bản Lambda C# (`expiry.yaml`).
+> Bản này vẫn bị chặn và **không được deploy cùng** stack integration (`deploy-expiry.ps1` đã chặn việc này).
+
 ## Trạng thái: code đã chuẩn bị, deployment bị chặn
 
 - Data stack đã UPDATE_COMPLETE: Holds Stream NEW_AND_OLD_IMAGES được bật tại

@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: FlashTicket Order O1 O3 O4 - real DynamoDB and HTTPS Seat client
+Description: FlashTicket Order API O1-O4 - DynamoDB, internal IAM Seat contract and Step Functions payment
 Parameters:
   Stage:
     Type: String
@@ -18,10 +18,12 @@ Parameters:
   CloudFrontOrigin:
     Type: String
     AllowedPattern: 'https://[a-z0-9-]+\.cloudfront\.net'
-  SeatApiBaseUrl:
+  SeatIntegrationStackName:
     Type: String
-    Description: Actual deployed Seat REST API stage URL, same Cognito app client; no query or fragment
-    AllowedPattern: 'https://[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com/(dev|test)'
+    Default: flashticket-seat-integration-dev
+  WorkflowStackName:
+    Type: String
+    Default: flashticket-order-workflow-dev
 Resources:
   OrderApi:
     Type: AWS::Serverless::Api
@@ -31,7 +33,7 @@ Resources:
       OpenApiVersion: 3.0.1
       Cors:
         AllowOrigin: !Sub "'${CloudFrontOrigin}'"
-        AllowHeaders: "'Authorization,Content-Type'"
+        AllowHeaders: "'Authorization,Content-Type,Idempotency-Key'"
         AllowMethods: "'GET,POST,OPTIONS'"
       Auth:
         DefaultAuthorizer: SharedCognito
@@ -89,6 +91,16 @@ Resources:
                 Condition:
                   ForAnyValue:StringEquals:
                     dynamodb:EnclosingOperation: [TransactWriteItems]
+              # PENDING -> PROCESSING conditional transition only.
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableArn'}
+              - Effect: Allow
+                Action: states:StartSyncExecution
+                Resource: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-GetHoldArn'}
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource: {Fn::ImportValue: !Sub '${WorkflowStackName}-PaymentStateMachineArn'}
   OrderLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -111,13 +123,20 @@ Resources:
           ORDERS_TABLE: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableName'}
           COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
           ALLOWED_ORIGIN: !Ref CloudFrontOrigin
-          SEAT_API_BASE_URL: !Ref SeatApiBaseUrl
+          SEAT_GET_HOLD_ARN: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-GetHoldArn'}
+          PAYMENT_STATE_MACHINE_ARN: {Fn::ImportValue: !Sub '${WorkflowStackName}-PaymentStateMachineArn'}
       Events:
         CreateOrder:
           Type: Api
           Properties:
             RestApiId: !Ref OrderApi
             Path: /orders
+            Method: post
+        PayOrder:
+          Type: Api
+          Properties:
+            RestApiId: !Ref OrderApi
+            Path: /orders/{orderId}/pay
             Method: post
         ListOrders:
           Type: Api

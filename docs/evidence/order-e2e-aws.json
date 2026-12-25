@@ -1,0 +1,100 @@
+{
+  "accountId": "343777948762",
+  "region": "ap-south-1",
+  "runId": "12a346edba86",
+  "eventId": "evt_e2e_12a346edba86",
+  "startedAt": "2026-12-25T02:11:39.7482035+00:00",
+  "finishedAt": "2026-12-25T02:22:15.9380092+00:00",
+  "realAws": true,
+  "mocks": false,
+  "lambdaDeployed": false,
+  "apiGatewayDeployed": false,
+  "cognitoTested": false,
+  "note": "API handler code ran in this process because the account blocks Lambda/ECS/EC2; every data store, workflow, schedule and event is real AWS.",
+  "withExpiry": true,
+  "cleanup": "DONE",
+  "passed": 5,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "TC06/TC08: hold -\u003E order -\u003E 8 concurrent pays with one key -\u003E one workflow -\u003E PAID, SOLD, tickets, S3, OrderPaid",
+      "passed": true,
+      "ms": 9857,
+      "detail": {
+        "orderId": "ord_a48691babca446cdb8105f406617f2cf",
+        "status": "PAID",
+        "tickets": 2,
+        "emailStatus": "SKIPPED",
+        "concurrentPays": 8,
+        "executionArn": "arn:aws:states:ap-south-1:343777948762:execution:flashticket-order-payment-dev:ord_a48691babca446cdb8105f406617f2cf"
+      }
+    },
+    {
+      "name": "Sold seats stay sold: buyer release and other buyers are rejected",
+      "passed": true,
+      "ms": 394,
+      "detail": {
+        "release": "HOLD_NOT_RELEASABLE",
+        "other": "SEAT_NOT_AVAILABLE"
+      }
+    },
+    {
+      "name": "TC07: declined payment -\u003E FAILED, exactly that hold released, quota restored, OrderFailed",
+      "passed": true,
+      "ms": 7054,
+      "detail": {
+        "orderId": "ord_10aa18e6e8034bba86b15c468984ba6f",
+        "status": "FAILED",
+        "failureReason": "PAYMENT_DECLINED",
+        "seatAvailableAgain": true
+      }
+    },
+    {
+      "name": "SEAT-12 registrar: Holds Stream -\u003E Pipe -\u003E one-time schedule at the hold deadline",
+      "passed": true,
+      "ms": 354,
+      "detail": {
+        "schedule": "expire-hold_d2cc0c3a4a634d7d979ef36108937120",
+        "scheduleExpression": "at(2026-12-25T02:21:45)"
+      }
+    },
+    {
+      "name": "TC05/ORDER-15: scheduler expires the unpaid hold, HoldExpired expires the PENDING order; SOLD hold untouched",
+      "passed": true,
+      "ms": 609186,
+      "detail": {
+        "holdId": "hold_11952b0ee77b47c8a7a231ec43d807d7",
+        "releasedAfterDeadlineSeconds": 28,
+        "orderStatus": "EXPIRED",
+        "latePay": "ORDER_EXPIRED"
+      }
+    }
+  ],
+  "created": {
+    "event": true,
+    "holds": [
+      "hold_11952b0ee77b47c8a7a231ec43d807d7",
+      "hold_d2cc0c3a4a634d7d979ef36108937120",
+      "hold_d603cdefdbc84c4b8481e70be566467f",
+      "hold_6c49b369ecb1450ab0545101e350038f"
+    ],
+    "orders": [
+      "ord_01974c9ba1ca4a76936ff6049ba7f00a",
+      "ord_a48691babca446cdb8105f406617f2cf",
+      "ord_10aa18e6e8034bba86b15c468984ba6f"
+    ],
+    "claims": [
+      "HOLD#hold_11952b0ee77b47c8a7a231ec43d807d7",
+      "HOLD#hold_d2cc0c3a4a634d7d979ef36108937120",
+      "HOLD#hold_d603cdefdbc84c4b8481e70be566467f"
+    ],
+    "tickets": [
+      "tkt_a48691babca446cdb8105f406617f2cf_S01",
+      "tkt_a48691babca446cdb8105f406617f2cf_S02"
+    ],
+    "objects": [
+      "tickets/evt_e2e_12a346edba86/ord_a48691babca446cdb8105f406617f2cf/tkt_a48691babca446cdb8105f406617f2cf_S01.json",
+      "tickets/evt_e2e_12a346edba86/ord_a48691babca446cdb8105f406617f2cf/tkt_a48691babca446cdb8105f406617f2cf_S02.json"
+    ]
+  }
+}

@@ -42,6 +42,14 @@
         "resolved": "4.1.100",
         "contentHash": "NrBfkUSdDNYI3HmFqPiK0RDVbEnTaXiu29JIPUCqftLhLxaFAy1DaZCzSMQeMSYPI22u+C6mUW6GVOSp7L+lRA=="
       },
+      "AWSSDK.StepFunctions": {
+        "type": "Transitive",
+        "resolved": "4.1.100.1",
+        "contentHash": "DDIWOn8G/4/MUcNk8fYJ1AHA0yhVUs+dxefVrnyhONqDzG54lC3nBQv2bF8aEz7dXWfkW4+0Zj+MeqlN4+RHSg==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.100.2, 5.0.0)"
+        }
+      },
       "System.IO.Hashing": {
         "type": "Transitive",
         "resolved": "11.0.0",
@@ -51,6 +59,7 @@
         "type": "Project",
         "dependencies": {
           "AWSSDK.DynamoDBv2": "[4.1.100.1, )",
+          "AWSSDK.StepFunctions": "[4.1.100.1, )",
           "Amazon.Lambda.APIGatewayEvents": "[3.0.1, )",
           "Amazon.Lambda.Core": "[3.4.0, )",
           "Amazon.Lambda.Serialization.SystemTextJson": "[3.0.1, )"

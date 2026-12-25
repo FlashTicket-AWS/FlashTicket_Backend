@@ -3,9 +3,9 @@ Scalable serverless backend for high-concurrency ticket booking, featuring Seat 
 
 **Thái và Khôi bắt đầu tại [phân công Backend — 46 task](docs/BE_TASKS.md).**
 
-SEAT-12: đã có code Scheduler và test local; deploy bị Lambda 403, chưa có worker chạy. Xem [trạng thái và cách tiếp tục](docs/seat-scheduler.md).
+**Cập nhật 2026-12-25:** luồng hold → order → pay → SOLD/PAID → vé (DynamoDB + S3 private) → OrderPaid, decline → nhả đúng hold, và Scheduler hết hạn → HoldExpired → order EXPIRED đều đã chạy thật trên AWS, 5/5 check E2E ([evidence](docs/evidence/order-e2e-aws.json)). Cách làm là dùng Step Functions + EventBridge vì account đang bị chặn Lambda/ECS/EC2 ([nguyên nhân](docs/aws-lambda-access-blocker.md)). API Gateway + Cognito vẫn chờ AWS mở compute và thông số của Minh.
 
-Order: đã có code O1/O3/O4 dùng DynamoDB và Seat HTTPS; xem [tiến độ BE2 và giới hạn tích hợp](docs/order-service.md). API chưa deploy; tạo bảng Orders qua CloudFormation đang lỗi security token.
+Xem [Order Service](docs/order-service.md) và [contract event/internal](contracts/events-and-internal.md).
 
 Kết quả mới: [AWS data ở Mumbai](docs/aws-data-deployment.md) và [đối chiếu frontend của Minh](docs/frontend-integration.md).
 

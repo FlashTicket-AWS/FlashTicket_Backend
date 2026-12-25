@@ -1,0 +1,178 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  FlashTicket Order workflows without Lambda - ORDER-09 payment (Standard), ORDER-12 tickets,
+  ORDER-13 email, ORDER-14 OrderPaid/OrderFailed and ORDER-15 HoldExpired consumer.
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, test]
+  DataStackName:
+    Type: String
+    Default: flashticket-order-data-dev
+  SeatIntegrationStackName:
+    Type: String
+    Default: flashticket-seat-integration-dev
+  SenderEmail:
+    Type: String
+    Default: ''
+    Description: Verified SES sender. Empty disables email (orders still become PAID with emailStatus=SKIPPED).
+Conditions:
+  HasSender: !Not [!Equals [!Ref SenderEmail, '']]
+Resources:
+  SenderIdentity:
+    Type: AWS::SES::EmailIdentity
+    Condition: HasSender
+    Properties:
+      EmailIdentity: !Ref SenderEmail
+  WorkflowLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/states/flashticket-order-${Stage}'
+      RetentionInDays: 7
+  PaymentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: states.amazonaws.com}, Action: sts:AssumeRole, Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}}
+      Policies:
+        - PolicyName: PaymentWorkflow
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableArn'}
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-TicketsTableArn'}
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub
+                  - '${Bucket}/tickets/*'
+                  - Bucket: {Fn::ImportValue: !Sub '${DataStackName}-TicketsBucketArn'}
+              # Internal, IAM-authorized Seat contract: bind, confirm and release only.
+              - Effect: Allow
+                Action: [states:StartExecution]
+                Resource:
+                  - {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-BindHoldArn'}
+                  - {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-ConfirmSaleArn'}
+                  - {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-ReleaseHoldArn'}
+              - Effect: Allow
+                Action: [states:DescribeExecution, states:StopExecution]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:express:flashticket-seat-*-${Stage}:*'
+                  - !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:flashticket-seat-*-${Stage}:*'
+              - Effect: Allow
+                Action: [events:PutTargets, events:PutRule, events:DescribeRule]
+                Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/StepFunctionsGetEventsForStepFunctionsExecutionRule'
+              - Effect: Allow
+                Action: events:PutEvents
+                Resource: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-EventBusArn'}
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/*'
+              - &LogDelivery
+                Effect: Allow
+                Action: [logs:CreateLogDelivery, logs:GetLogDelivery, logs:UpdateLogDelivery, logs:DeleteLogDelivery,
+                         logs:ListLogDeliveries, logs:PutResourcePolicy, logs:DescribeResourcePolicies, logs:DescribeLogGroups]
+                Resource: '*'
+  PaymentMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: !Sub 'flashticket-order-payment-${Stage}'
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt PaymentRole.Arn
+      DefinitionS3Location: statemachines/payment.asl.json
+      DefinitionSubstitutions:
+        OrdersTable: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableName'}
+        TicketsTable: {Fn::ImportValue: !Sub '${DataStackName}-TicketsTableName'}
+        TicketsBucket: {Fn::ImportValue: !Sub '${DataStackName}-TicketsBucketName'}
+        BindHoldArn: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-BindHoldArn'}
+        ConfirmSaleArn: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-ConfirmSaleArn'}
+        ReleaseHoldArn: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-ReleaseHoldArn'}
+        EventBusName: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-EventBusName'}
+        SenderEmail: !Ref SenderEmail
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations: [{CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt WorkflowLogs.Arn}}]
+  HoldExpiredRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: states.amazonaws.com}, Action: sts:AssumeRole, Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}}
+      Policies:
+        - PolicyName: ExpirePendingOrder
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableArn'}
+              - *LogDelivery
+  HoldExpiredMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: !Sub 'flashticket-order-hold-expired-${Stage}'
+      StateMachineType: EXPRESS
+      RoleArn: !GetAtt HoldExpiredRole.Arn
+      DefinitionS3Location: statemachines/hold-expired.asl.json
+      DefinitionSubstitutions:
+        OrdersTable: {Fn::ImportValue: !Sub '${DataStackName}-OrdersTableName'}
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations: [{CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt WorkflowLogs.Arn}}]
+  HoldExpiredFailures:
+    Type: AWS::SQS::Queue
+    Properties: {SqsManagedSseEnabled: true, MessageRetentionPeriod: 1209600}
+  HoldExpiredFailuresPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref HoldExpiredFailures]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sqs:SendMessage
+            Resource: !GetAtt HoldExpiredFailures.Arn
+            Condition: {ArnEquals: {aws:SourceArn: !GetAtt HoldExpiredRule.Arn}}
+  RuleTargetRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: events.amazonaws.com}, Action: sts:AssumeRole, Condition: {StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}}}
+      Policies:
+        - PolicyName: StartHoldExpiredConsumer
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: states:StartExecution, Resource: !Ref HoldExpiredMachine}
+  HoldExpiredRule:
+    Type: AWS::Events::Rule
+    Properties:
+      EventBusName: {Fn::ImportValue: !Sub '${SeatIntegrationStackName}-EventBusName'}
+      Description: Seat HoldExpired -> expire the PENDING order of that hold
+      EventPattern: {source: [flashticket.seat], detail-type: [HoldExpired]}
+      Targets:
+        - Id: order-hold-expired
+          Arn: !Ref HoldExpiredMachine
+          RoleArn: !GetAtt RuleTargetRole.Arn
+          RetryPolicy: {MaximumRetryAttempts: 20, MaximumEventAgeInSeconds: 86400}
+          DeadLetterConfig: {Arn: !GetAtt HoldExpiredFailures.Arn}
+Outputs:
+  PaymentStateMachineArn:
+    Value: !Ref PaymentMachine
+    Export: {Name: !Sub '${AWS::StackName}-PaymentStateMachineArn'}
+  HoldExpiredStateMachineArn:
+    Value: !Ref HoldExpiredMachine
+  HoldExpiredFailureQueueUrl:
+    Value: !Ref HoldExpiredFailures

@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: FlashTicket Order data - no demo orders, no access to Seat tables
+Description: FlashTicket Order data - Orders, Tickets and private ticket bucket; no demo orders, no access to Seat tables
 Parameters:
   Stage:
     Type: String
@@ -27,11 +27,62 @@ Resources:
             - {AttributeName: userId, KeyType: HASH}
             - {AttributeName: createdOrderKey, KeyType: RANGE}
           Projection: {ProjectionType: ALL}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
       Tags:
         - {Key: Project, Value: flashticket}
         - {Key: Service, Value: order}
         - {Key: Owner, Value: !Ref Owner}
         - {Key: Stage, Value: !Ref Stage}
+  # One item per sold seat. ticketId is deterministic (order + seat) so retries cannot
+  # issue a second ticket; qrCode is random and only readable by the order owner.
+  TicketsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: ticketId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: ticketId, KeyType: HASH}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Service, Value: order}
+        - {Key: Owner, Value: !Ref Owner}
+        - {Key: Stage, Value: !Ref Stage}
+  TicketsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      Tags:
+        - {Key: Project, Value: flashticket}
+        - {Key: Service, Value: order}
+        - {Key: Owner, Value: !Ref Owner}
+  TicketsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref TicketsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt TicketsBucket.Arn, !Sub '${TicketsBucket.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
 Outputs:
   OrdersTableName:
     Value: !Ref OrdersTable
@@ -39,3 +90,15 @@ Outputs:
   OrdersTableArn:
     Value: !GetAtt OrdersTable.Arn
     Export: {Name: !Sub '${AWS::StackName}-OrdersTableArn'}
+  TicketsTableName:
+    Value: !Ref TicketsTable
+    Export: {Name: !Sub '${AWS::StackName}-TicketsTableName'}
+  TicketsTableArn:
+    Value: !GetAtt TicketsTable.Arn
+    Export: {Name: !Sub '${AWS::StackName}-TicketsTableArn'}
+  TicketsBucketName:
+    Value: !Ref TicketsBucket
+    Export: {Name: !Sub '${AWS::StackName}-TicketsBucketName'}
+  TicketsBucketArn:
+    Value: !GetAtt TicketsBucket.Arn
+    Export: {Name: !Sub '${AWS::StackName}-TicketsBucketArn'}

@@ -22,8 +22,8 @@ database của tài khoản khác. Các service chỉ giao tiếp bằng API ho�
 | SEAT-04 | REST API Gateway, Cognito authorizer mặc định, CORS exact origin | Nhận User Pool ARN, App Client ID, CloudFront origin của Minh; test token thật |
 | SEAT-05–07 | Lambda S1–S3 dùng DynamoDB SDK, có phân trang | Test dữ liệu thật, IAM và latency trên AWS |
 | SEAT-08–11 | Transaction DynamoDB + handler S4–S6 đã implement; test 100 request/4 process và quota đã đạt | Review contract/counter trước tích hợp Order, deploy API và test Cognito thật |
-| SEAT-12 | Holds Stream đã bật; registrar/expiry worker, retry/DLQ và 7 test local đạt | Lambda 403, stack ROLLBACK_COMPLETE; chưa chạy TC05 thật. Xem [seat-scheduler.md](seat-scheduler.md) |
-| SEAT-13–15 | Seats Stream đã khai báo; các API/event được ghi trong kế hoạch | SeatChanged consumer, bus cross-account, HoldExpired, xử lý payment |
+| SEAT-12 | Scheduler chạy thật bằng Step Functions + Pipes; TC05 đạt trên AWS | Bản Lambda C# chờ AWS mở; xem [seat-scheduler.md](seat-scheduler.md) |
+| SEAT-13–15 | SeatChanged/HoldExpired qua Pipes, bind/Confirm Sale/release qua IAM đã chạy; xem [contract](../contracts/events-and-internal.md) | Realtime consumer (Minh), cross-account khi tách account, Khôi review |
 | SEAT-16–20 | Chưa làm | P1 sau khi MVP đạt yêu cầu |
 | SEAT-21–22 | Có hướng dẫn/test local | Load test, tài liệu kết quả AWS và review |
 

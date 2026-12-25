@@ -32,6 +32,15 @@
           "AWSSDK.Core": "[4.1.100.2, 5.0.0)"
         }
       },
+      "AWSSDK.StepFunctions": {
+        "type": "Direct",
+        "requested": "[4.1.100.1, )",
+        "resolved": "4.1.100.1",
+        "contentHash": "DDIWOn8G/4/MUcNk8fYJ1AHA0yhVUs+dxefVrnyhONqDzG54lC3nBQv2bF8aEz7dXWfkW4+0Zj+MeqlN4+RHSg==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.100.2, 5.0.0)"
+        }
+      },
       "AWSSDK.Core": {
         "type": "Transitive",
         "resolved": "4.1.100.2",
@@ -51,7 +60,6 @@
         "resolved": "11.0.0",
         "contentHash": "U+Bv2qCYt6eONi+arSP0QIp4uTO6os6uceBsqiAwruZ+Wo2HrRhO/0tj38M9URJtS+4DhAtT3ka2TGNFYsnhyQ=="
       }
-    },
-    "net10.0/linux-x64": {}
+    }
   }
 }
