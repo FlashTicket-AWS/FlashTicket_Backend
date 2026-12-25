@@ -428,3 +428,5 @@ FodyWeavers.xsd
 # Local secrets and credentials
 .env
 .aws/
+# The VS trace rule *.e2e also matches this test project folder on case-insensitive file systems.
+!**/OrderService.E2E/

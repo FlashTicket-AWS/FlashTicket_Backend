@@ -1,0 +1,97 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ProjectData",
+      "Effect": "Allow",
+      "Action": "dynamodb:*",
+      "Resource": [
+        "arn:aws:dynamodb:ap-south-1:343777948762:table/flashticket-*",
+        "arn:aws:dynamodb:ap-south-1:343777948762:table/flashticket-*/*"
+      ]
+    },
+    {
+      "Sid": "ProjectBuckets",
+      "Effect": "Allow",
+      "Action": "s3:*",
+      "Resource": ["arn:aws:s3:::flashticket-*", "arn:aws:s3:::flashticket-*/*"]
+    },
+    {
+      "Sid": "ReadPackagedArtifacts",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+      "Resource": "arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*"
+    },
+    {
+      "Sid": "ProjectWorkflowsAndMessaging",
+      "Effect": "Allow",
+      "Action": ["states:*", "sqs:*", "pipes:*", "scheduler:*", "events:*"],
+      "Resource": [
+        "arn:aws:states:ap-south-1:343777948762:stateMachine:flashticket-*",
+        "arn:aws:sqs:ap-south-1:343777948762:flashticket-*",
+        "arn:aws:pipes:ap-south-1:343777948762:pipe/flashticket-*",
+        "arn:aws:scheduler:ap-south-1:343777948762:schedule-group/flashticket-*",
+        "arn:aws:events:ap-south-1:343777948762:event-bus/flashticket-*",
+        "arn:aws:events:ap-south-1:343777948762:rule/flashticket-*",
+        "arn:aws:events:ap-south-1:343777948762:rule/flashticket-*/*"
+      ]
+    },
+    {
+      "Sid": "ServiceLevelReads",
+      "Effect": "Allow",
+      "Action": [
+        "states:ValidateStateMachineDefinition", "states:ListStateMachines",
+        "pipes:ListPipes", "events:ListEventBuses", "events:DescribeRule",
+        "sqs:ListQueues", "logs:DescribeLogGroups", "logs:DescribeResourcePolicies",
+        "logs:PutResourcePolicy", "logs:DeleteResourcePolicy",
+        "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery",
+        "logs:DeleteLogDelivery", "logs:ListLogDeliveries"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ProjectLogs",
+      "Effect": "Allow",
+      "Action": "logs:*",
+      "Resource": [
+        "arn:aws:logs:ap-south-1:343777948762:log-group:/aws/vendedlogs/states/flashticket-*",
+        "arn:aws:logs:ap-south-1:343777948762:log-group:/aws/events/flashticket-*",
+        "arn:aws:logs:ap-south-1:343777948762:log-group:/aws/lambda/flashticket-*"
+      ]
+    },
+    {
+      "Sid": "ProjectRolesOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:TagRole", "iam:UntagRole",
+        "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:GetRolePolicy", "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies", "iam:UpdateAssumeRolePolicy", "iam:PassRole"
+      ],
+      "Resource": "arn:aws:iam::343777948762:role/flashticket-*"
+    },
+    {
+      "Sid": "SesIdentities",
+      "Effect": "Allow",
+      "Action": ["ses:CreateEmailIdentity", "ses:DeleteEmailIdentity", "ses:GetEmailIdentity", "ses:TagResource", "ses:UntagResource", "ses:PutEmailIdentityMailFromAttributes", "ses:PutEmailIdentityFeedbackAttributes"],
+      "Resource": "arn:aws:ses:ap-south-1:343777948762:identity/*"
+    },
+    {
+      "Sid": "FutureLambdaApis",
+      "Effect": "Allow",
+      "Action": ["lambda:*"],
+      "Resource": "arn:aws:lambda:ap-south-1:343777948762:function:flashticket-*"
+    },
+    {
+      "Sid": "FutureRestApis",
+      "Effect": "Allow",
+      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE", "apigateway:TagResource"],
+      "Resource": "arn:aws:apigateway:ap-south-1::/*"
+    },
+    {
+      "Sid": "SamTransform",
+      "Effect": "Allow",
+      "Action": "cloudformation:CreateChangeSet",
+      "Resource": "arn:aws:cloudformation:ap-south-1:aws:transform/Serverless-2016-10-31"
+    }
+  ]
+}
